@@ -14,6 +14,6 @@
     "wrangler": "^4.63.0"
   },
   "dependencies": {
-    "@game/spades-core": "workspace:*"
+    "@game/spades-core": "file:../../packages/spades-core"
   }
 }

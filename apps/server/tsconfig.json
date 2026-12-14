@@ -36,6 +36,10 @@
 
 		/* Skip type checking all .d.ts files. */
 		"skipLibCheck": true,
+		/* Shared Spades engine, bundled from source (no package link needed). */
+		"paths": {
+			"@game/spades-core": ["../../packages/spades-core/src/index.ts"]
+		},
 		"types": [
 			"./worker-configuration.d.ts",
 			"node"

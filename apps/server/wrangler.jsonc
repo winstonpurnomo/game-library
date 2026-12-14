@@ -13,12 +13,20 @@
         "name": "WEBSOCKET_HIBERNATION_SERVER",
         "class_name": "WebSocketHibernationServer",
       },
+      {
+        "name": "SPADES_SERVER",
+        "class_name": "SpadesServer",
+      },
     ],
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["WebSocketHibernationServer"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["SpadesServer"],
     },
   ],
   "observability": {

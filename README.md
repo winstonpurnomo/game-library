@@ -1,135 +1,79 @@
-# Turborepo starter
+# Game Parlor
 
-This Turborepo starter is maintained by the Turborepo core team.
+A collection of party and card games in one web app. Some games are played on one phone passed around the room. Others are online multiplayer, with each player on their own device.
 
-## Using this example
+## Games
 
-Run the following command:
+| Game | Route | Mode |
+| --- | --- | --- |
+| Codenames | `/games/codenames` | Local, pass the phone |
+| Letter Bridge | `/games/letter-bridge` | Local |
+| Taboo | `/games/taboo` | Local, timed |
+| Scorekeeper | `/games/scorekeeper` | Score pad for any game |
+| Euchre | `/games/euchre` | Online, 4 players, bots available |
+| Spades | `/games/spades` | Online, 4 players, bots available, match stats |
+
+### Spades
+
+- **Rules:** standard partnership Spades.
+  - Nil is worth ±100. Blind nil is worth ±200 and is only allowed when your team is behind by 100 or more.
+  - Each bag is worth +1. Every 10 bags costs −100.
+  - A team at −200 or below loses.
+  - The host chooses the target score (200, 300 or 500) and turns nil and blind nil on or off.
+- **Stats:** the stats panel can be opened during the match and opens automatically when the match ends. It shows:
+  - each player's share of the score, split into bid, nil, bag and bag-penalty points
+  - the team score after each hand
+  - bid accuracy, and whether a player tends to overbid or underbid
+  - who caused each bag
+  - nil success rate, and how often a partner's nil survived
+  - clutch tricks and the tricks that made a contract
+  - hand strength compared with tricks taken
+  - a hand-by-hand log
+- **Bots:** easy, medium and hard. Hard bots run Monte Carlo rollouts. When a player disconnects, a bot takes over their seat after 30 seconds.
+
+## Layout
+
+```
+apps/
+  web/      React 19 + TanStack Start/Router + Tailwind v4 (Cloudflare Worker)
+  server/   Cloudflare Worker with Durable Objects for multiplayer rooms
+            /*         Euchre rooms (WebSocketHibernationServer)
+            /spades/*  Spades rooms (SpadesServer)
+packages/
+  spades-core/  Spades rules engine, bots and match statistics (shared by web and server)
+```
+
+Code shared by the card games in `apps/web/src`:
+
+- `lib/game-room.ts`: room WebSocket, heartbeat, auto-reconnect, and seat and host tokens.
+- `components/room-setup.tsx`: name and table screens, lobby seating, bot controls.
+- `components/card-table.tsx`: table cards, seat positions, and the trick-sweep animation.
+
+## Development
 
 ```sh
-npx create-turbo@latest
+bun install
+bun run dev                      # all apps via turbo
+# or individually:
+cd apps/server && bun run dev    # wrangler on :8787
+cd apps/web && bun run dev       # vite on :3000
 ```
 
-## What's inside?
+In local development, the web app connects to the server at `http://<host>:8787`. In other environments, set `VITE_SERVER_URL` at build time to the server's origin.
 
-This Turborepo includes the following packages/apps:
+Checks:
 
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended)
-turbo build
-
-# Without [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation), use your package manager
-npx turbo build
-yarn dlx turbo build
-pnpm exec turbo build
+```sh
+cd packages/spades-core && bun test       # rules, scoring, bots, stats
+bunx tsc --noEmit -p apps/web
+bunx tsc --noEmit -p apps/server
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+## Deploy
 
+Both apps deploy to Cloudflare Workers:
+
+```sh
+cd apps/server && bun run deploy
+cd apps/web && VITE_SERVER_URL=https://<server-worker-origin> bun run deploy
 ```
-# With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended)
-turbo build --filter=docs
-
-# Without [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation), use your package manager
-npx turbo build --filter=docs
-yarn exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended)
-turbo dev
-
-# Without [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation), use your package manager
-npx turbo dev
-yarn exec turbo dev
-pnpm exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-```
-# With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended)
-turbo dev --filter=web
-
-# Without [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation), use your package manager
-npx turbo dev --filter=web
-yarn exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended)
-turbo login
-
-# Without [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation), use your package manager
-npx turbo login
-yarn exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-```
-# With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended)
-turbo link
-
-# Without [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation), use your package manager
-npx turbo link
-yarn exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)

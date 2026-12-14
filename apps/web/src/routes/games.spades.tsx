@@ -1,0 +1,1000 @@
+import {
+  BAG_LIMIT,
+  buildMatchReport,
+  sortHand,
+  type Bid,
+  type Card,
+  type HandRecord,
+  type Phase,
+  type Play,
+  type SpadesRules,
+  type TeamHandResult,
+  type TeamId,
+  type TrickRecord,
+} from "@game/spades-core";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { BarChart3Icon, MenuIcon, RefreshCwIcon, Share2Icon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  DealerChip,
+  SuitMark,
+  TRICK_SWEEP_TOTAL_MS,
+  TableCard,
+  TrickSlotCard,
+  TrickSweep,
+  getAbsoluteSeat,
+  seatPositionClass,
+  type SweptTrick,
+} from "@/components/card-table";
+import {
+  BotControls,
+  ConnectingScreen,
+  LobbySeats,
+  NameStep,
+  RoomStep,
+  teamLetter,
+} from "@/components/room-setup";
+import { SpadesReport } from "@/components/spades-report";
+import { Button } from "@/components/ui/button";
+import { CardBack } from "@/components/ui/playing-card";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  parseRoomSearch,
+  useGameRoom,
+  type BotDifficulty,
+  type RoomSearch,
+  type SetupStep,
+} from "@/lib/game-room";
+
+type PlayerSnapshot = {
+  id: string;
+  name: string;
+  seatIndex: number;
+  connected: boolean;
+  isBot: boolean;
+  handCount: number;
+};
+
+type GameSnapshot = {
+  phase: Phase;
+  handNumber: number;
+  dealer: number;
+  turn: number;
+  bids: (Bid | null)[];
+  currentTrick: Play[];
+  lastTrick: TrickRecord | null;
+  tricksPlayed: number;
+  tricksBySeat: number[];
+  spadesBroken: boolean;
+  score: [number, number];
+  bags: [number, number];
+  winner: TeamId | null;
+  history: HandRecord[];
+};
+
+type RoomState = {
+  roomName: string;
+  status: "waiting" | "playing";
+  botDifficulty: BotDifficulty;
+  rules: SpadesRules;
+  players: PlayerSnapshot[];
+  you: {
+    id: string;
+    name: string;
+    seatIndex: number;
+    isCreator: boolean;
+    creatorToken: string | null;
+    playerToken: string;
+    hand: Card[];
+    cardsSeen: boolean;
+    canBlindNil: boolean;
+  } | null;
+  game: GameSnapshot | null;
+  legalPlays: string[];
+};
+
+type SpadesAction =
+  | { action: "bid"; tricks: number; blind?: boolean }
+  | { action: "reveal-cards" }
+  | { action: "play-card"; cardId: string }
+  | { action: "start-next-hand" | "restart-match" | "add-bot" | "remove-bot" | "start-room" }
+  | { action: "set-seat"; targetPlayerId: string; seatIndex: number }
+  | { action: "set-bot-difficulty"; botDifficulty: BotDifficulty }
+  | { action: "set-rules"; rules: Partial<SpadesRules> };
+
+const TARGET_SCORES = [200, 300, 500] as const;
+const TEAM_COLOR = ["#d9483b", "#3f7fd0"] as const;
+
+function bidLabel(bid: Bid | null | undefined) {
+  if (!bid) return null;
+  if (bid.tricks === 0) return bid.blind ? "Blind nil" : "Nil";
+  return String(bid.tricks);
+}
+
+function SeatPlate({
+  player,
+  relativeSeat,
+  isTurn,
+  isDealer,
+  bid,
+  tricks,
+  showTricks,
+}: {
+  player: PlayerSnapshot | undefined;
+  relativeSeat: number;
+  isTurn: boolean;
+  isDealer: boolean;
+  bid: Bid | null;
+  tricks: number;
+  showTricks: boolean;
+}) {
+  const backs = relativeSeat !== 0 && player ? Math.min(player.handCount, 7) : 0;
+  const nil = bid?.tricks === 0;
+  const nilBroken = nil && tricks > 0;
+
+  return (
+    <div
+      className={[
+        "absolute z-10 flex items-center gap-2",
+        seatPositionClass(relativeSeat),
+        relativeSeat === 0 ? "flex-col-reverse" : "flex-col",
+      ].join(" ")}
+    >
+      {backs > 0 ? (
+        <div
+          className="relative flex justify-center text-[7px] sm:text-[9px]"
+          style={{ width: `${5 + (backs - 1) * 1.1}em`, height: "7em" }}
+        >
+          {Array.from({ length: backs }, (_, index) => {
+            const offset = index - (backs - 1) / 2;
+            return (
+              <CardBack
+                key={index}
+                size="fluid"
+                className="absolute top-0 origin-bottom"
+                style={{
+                  left: `${index * 1.1}em`,
+                  transform: `rotate(${offset * 6}deg) translateY(${Math.abs(offset) * 0.2}em)`,
+                }}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      <div
+        data-seat-plate={relativeSeat}
+        className={[
+          "relative flex min-w-28 items-center gap-2 rounded-md px-2.5 py-1.5 sm:min-w-36",
+          isTurn
+            ? "brass turn-glow"
+            : "bg-[#2b1a0e]/85 text-[#f4dcae] shadow-[inset_0_1px_0_rgb(255_220_170/0.2),0_4px_10px_rgb(0_0_0/0.5)] ring-1 ring-black/40",
+          player && !player.connected && !player.isBot ? "opacity-60 grayscale" : "",
+        ].join(" ")}
+      >
+        {isDealer ? <DealerChip /> : null}
+        <div className="min-w-0 flex-1 leading-tight">
+          {player ? (
+            <>
+              <p className="flex items-center gap-1.5 truncate text-sm font-extrabold">
+                <span
+                  aria-hidden
+                  className="inline-block size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: TEAM_COLOR[player.seatIndex % 2] }}
+                />
+                <span className="truncate">{player.name}</span>
+              </p>
+              <p className="text-[11px] font-bold tracking-wider uppercase opacity-75">
+                Team {teamLetter(player.seatIndex)}
+                {player.isBot ? " · Bot" : ""}
+                {!player.connected && !player.isBot ? " · Away" : ""}
+              </p>
+            </>
+          ) : (
+            <p className="text-sm italic opacity-70">Empty chair</p>
+          )}
+        </div>
+        {bid ? (
+          <span
+            title={nil ? (nilBroken ? "Nil broken" : "Going nil") : `Bid ${bid.tricks}, took ${tricks}`}
+            className={[
+              "grid min-w-9 shrink-0 justify-items-center rounded-sm px-1.5 py-0.5 shadow-[0_1px_0_#a98d5d]",
+              nil
+                ? nilBroken
+                  ? "bg-[#a3261c] text-[#fbf3e1]"
+                  : "bg-[#2a1d12] text-[#f6dc8e] ring-1 ring-[#f6dc8e]/60"
+                : "bg-[#fbf3e1] text-[#2a1d12]",
+            ].join(" ")}
+          >
+            <span className="font-[Fraunces] text-base leading-none font-black tabular-nums">
+              {nil ? (showTricks ? tricks : "0") : showTricks ? `${tricks}/${bid.tricks}` : bid.tricks}
+            </span>
+            <span className="text-[8px] font-black tracking-wider uppercase">
+              {nil ? (bid.blind ? "Blind nil" : "Nil") : showTricks ? "Took/bid" : "Bid"}
+            </span>
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function BagPips({ bags }: { bags: number }) {
+  const inCycle = bags % BAG_LIMIT;
+  return (
+    <span className="flex gap-0.5" aria-label={`${inCycle} of ${BAG_LIMIT} bags`}>
+      {Array.from({ length: BAG_LIMIT }, (_, index) => (
+        <span
+          key={index}
+          className={[
+            "size-2 rounded-full",
+            index < inCycle
+              ? index >= 7
+                ? "bg-[#e0715f] shadow-[0_0_4px_#e0715f]"
+                : "bg-[#f4dcae]"
+              : "bg-[#1d0f06] shadow-[inset_0_1px_1px_rgb(0_0_0/0.8)]",
+          ].join(" ")}
+        />
+      ))}
+    </span>
+  );
+}
+
+function Scoreboard({
+  labels,
+  game,
+  target,
+}: {
+  labels: [string, string];
+  game: GameSnapshot;
+  target: number;
+}) {
+  return (
+    <div className="wood-plank grid gap-2 rounded-lg px-4 py-2.5 sm:grid-cols-2 sm:gap-6">
+      {([0, 1] as const).map((team) => {
+        const seats = team === 0 ? [0, 2] : [1, 3];
+        const contract = seats.reduce((sum, seat) => sum + (game.bids[seat]?.tricks ?? 0), 0);
+        const allBid = seats.every((seat) => game.bids[seat]);
+        const took = seats.reduce((sum, seat) => sum + game.tricksBySeat[seat], 0);
+        return (
+          <div key={team} className="grid gap-1">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="carved flex min-w-0 items-center gap-1.5 truncate text-xs font-extrabold tracking-wider uppercase">
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TEAM_COLOR[team] }} />
+                <span className="truncate">{labels[team]}</span>
+              </span>
+              <span className="carved font-[Fraunces] text-2xl leading-none font-black tabular-nums">
+                {game.score[team]}
+                <span className="ml-1 text-xs opacity-60">/ {target}</span>
+              </span>
+            </div>
+            <div className="carved flex items-center justify-between gap-2 text-[11px] font-bold">
+              <span className="flex items-center gap-1.5">
+                Bags <BagPips bags={game.bags[team]} />
+              </span>
+              {game.phase === "playing" || (game.phase === "bidding" && allBid) ? (
+                <span className="tabular-nums">
+                  Took {took} of {contract}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function resultLines(result: TeamHandResult, names: string[]) {
+  const lines: { label: string; points: number }[] = [];
+  if (result.made !== null) {
+    lines.push({
+      label: result.made
+        ? `Made ${result.contract} (took ${result.tricksTowardContract})`
+        : `Set! Bid ${result.contract}, took ${result.tricksTowardContract}`,
+      points: result.contractPoints,
+    });
+  }
+  for (const nil of result.nils) {
+    lines.push({
+      label: `${names[nil.seat]} ${nil.blind ? "blind nil" : "nil"} ${nil.made ? "made" : `broke (${nil.tricks})`}`,
+      points: nil.points,
+    });
+  }
+  if (result.bagPoints) lines.push({ label: `${result.bagsTaken} bag${result.bagsTaken === 1 ? "" : "s"}`, points: result.bagPoints });
+  if (result.bagPenaltyPoints) lines.push({ label: "10 bags penalty", points: result.bagPenaltyPoints });
+  return lines;
+}
+
+function HandSummary({
+  hand,
+  labels,
+  names,
+  onNext,
+  onStats,
+}: {
+  hand: HandRecord;
+  labels: [string, string];
+  names: string[];
+  onNext: () => void;
+  onStats: () => void;
+}) {
+  return (
+    <div className="paper deal-in relative z-30 grid w-[min(92vw,26rem)] gap-3 rounded-sm px-5 py-4">
+      <p className="text-center text-xs font-extrabold tracking-[0.25em] text-[#7a6248] uppercase">
+        Hand {hand.handNumber}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {hand.teams.map((result) => (
+          <div key={result.team} className="grid content-start gap-1">
+            <p className="flex items-center gap-1.5 truncate font-[Fraunces] font-black">
+              <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TEAM_COLOR[result.team] }} />
+              <span className="truncate">{labels[result.team]}</span>
+            </p>
+            {resultLines(result, names).map((line) => (
+              <p key={line.label} className="flex justify-between gap-2 text-xs">
+                <span className="text-[#5a4632]">{line.label}</span>
+                <span className={["font-bold tabular-nums", line.points < 0 ? "text-[#a3261c]" : ""].join(" ")}>
+                  {line.points > 0 ? "+" : ""}
+                  {line.points}
+                </span>
+              </p>
+            ))}
+            <p className="mt-1 flex justify-between border-t border-dashed border-[#b9a072] pt-1 text-sm">
+              <span className="font-bold">
+                {result.total > 0 ? "+" : ""}
+                {result.total}
+              </span>
+              <span className="font-[Fraunces] text-lg leading-none font-black tabular-nums">{result.scoreAfter}</span>
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <Button size="sm" variant="outline" onClick={onStats}>
+          <BarChart3Icon />
+          Stats
+        </Button>
+        <Button size="sm" onClick={onNext}>
+          Deal next hand
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function BidPicker({
+  rules,
+  partnerBid,
+  tableTotal,
+  onBid,
+}: {
+  rules: SpadesRules;
+  partnerBid: Bid | null;
+  tableTotal: number;
+  onBid: (tricks: number) => void;
+}) {
+  const [pending, setPending] = useState<number | null>(null);
+  const options = Array.from({ length: 14 }, (_, tricks) => tricks).filter(
+    (tricks) => tricks > 0 || rules.nilEnabled
+  );
+
+  return (
+    <div className="grid w-full gap-2">
+      <div className="flex flex-wrap justify-center gap-1">
+        {options.map((tricks) => (
+          <Button
+            key={tricks}
+            size="sm"
+            variant="outline"
+            data-pressed={pending === tricks ? "" : undefined}
+            className="min-w-9 px-2 tabular-nums data-pressed:[--face:#e9c46a]"
+            onClick={() => setPending(tricks)}
+          >
+            {tricks === 0 ? "Nil" : tricks}
+          </Button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <p className="carved text-xs italic opacity-80">
+          {partnerBid ? `Partner bid ${bidLabel(partnerBid)}. ` : ""}
+          {tableTotal > 0 ? `Table has bid ${tableTotal} of 13.` : "You're first to bid."}
+        </p>
+        <Button
+          variant="brass"
+          disabled={pending === null}
+          onClick={() => {
+            if (pending !== null) onBid(pending);
+          }}
+        >
+          {pending === null ? "Pick a bid" : pending === 0 ? "Bid nil" : `Bid ${pending}`}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Toggle({
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <label
+      className={[
+        "carved inline-flex items-center gap-2 text-sm font-bold select-none",
+        disabled ? "opacity-50" : "cursor-pointer",
+      ].join(" ")}
+    >
+      <span
+        className={[
+          "relative inline-block h-6 w-11 rounded-full shadow-[inset_0_2px_4px_rgb(0_0_0/0.6)] transition-colors",
+          checked ? "bg-[#4f8a4b]" : "bg-[#1d0f06]",
+        ].join(" ")}
+      >
+        <span
+          className={[
+            "brass absolute top-0.5 size-5 rounded-full transition-[left]",
+            checked ? "left-[22px]" : "left-0.5",
+          ].join(" ")}
+        />
+      </span>
+      <input
+        type="checkbox"
+        className="sr-only"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      {children}
+    </label>
+  );
+}
+
+function SpadesRouteComponent() {
+  const navigate = useNavigate({ from: "/games/spades" });
+  const search = Route.useSearch();
+  const room = useGameRoom<RoomState>({
+    game: "spades",
+    serverPath: "/spades",
+    routePath: "/games/spades",
+    label: "Spades",
+    search,
+  });
+  const { state, statusText, shareRoomLink, manualReconnect } = room;
+  const send = useCallback((message: SpadesAction) => room.send(message), [room.send]);
+
+  const [sweptTrick, setSweptTrick] = useState<SweptTrick | null>(null);
+  const [showStats, setShowStats] = useState(false);
+  const sweptKeyRef = useRef<string | null>(null);
+  const sweepTimerRef = useRef<number | null>(null);
+  const statsRef = useRef<HTMLDivElement | null>(null);
+
+  const finishSweep = useCallback(() => {
+    if (sweepTimerRef.current !== null) {
+      window.clearTimeout(sweepTimerRef.current);
+      sweepTimerRef.current = null;
+    }
+    setSweptTrick(null);
+  }, []);
+  useEffect(() => finishSweep, [finishSweep]);
+
+  const game = state?.game ?? null;
+  const names = useMemo(() => {
+    const bySeat = ["Seat 1", "Seat 2", "Seat 3", "Seat 4"];
+    state?.players.forEach((player) => {
+      bySeat[player.seatIndex] = player.name;
+    });
+    return bySeat;
+  }, [state?.players]);
+  const namesKey = names.join("|");
+
+  // Sweep each finished trick to its winner. The first snapshot after
+  // (re)connecting only records the key, so old tricks don't replay.
+  useEffect(() => {
+    const trick = game?.lastTrick;
+    if (!game || !trick) {
+      sweptKeyRef.current = game ? "" : null;
+      return;
+    }
+    const key = `${game.handNumber}-${trick.index}`;
+    const firstSnapshot = sweptKeyRef.current === null;
+    if (sweptKeyRef.current === key) return;
+    sweptKeyRef.current = key;
+    if (firstSnapshot) return;
+
+    finishSweep();
+    setSweptTrick({
+      handNumber: game.handNumber,
+      trickIndex: trick.index,
+      winnerSeat: trick.winner,
+      winnerName: names[trick.winner],
+      cards: trick.plays.map((play) => ({ seatIndex: play.seat, card: play.card })),
+    });
+    // Safety net: TrickSweep clears this itself when its sequence ends.
+    sweepTimerRef.current = window.setTimeout(() => setSweptTrick(null), TRICK_SWEEP_TOTAL_MS + 700);
+  }, [finishSweep, game, names]);
+
+  const historyLength = game?.history.length ?? 0;
+  const report = useMemo(
+    () => (game && historyLength > 0 ? buildMatchReport(game.history, names) : null),
+    // history only grows, so its length plus the names identify it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [historyLength, namesKey, game?.handNumber]
+  );
+
+  const isGameOver = game?.phase === "game-over";
+  useEffect(() => {
+    if (isGameOver) setShowStats(true);
+  }, [isGameOver]);
+
+  const openStats = () => {
+    setShowStats(true);
+    window.requestAnimationFrame(() =>
+      statsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    );
+  };
+
+  const goToStep = (step: SetupStep) =>
+    navigate({ search: (previous: RoomSearch) => ({ ...previous, step }) });
+  const updateSearch = (patch: Partial<RoomSearch>) =>
+    navigate({ search: (previous: RoomSearch) => ({ ...previous, ...patch }), replace: true });
+
+  const title = <SpadesTitle />;
+  if (search.step === "name") {
+    return <NameStep title={title} search={search} updateSearch={updateSearch} goToStep={goToStep} />;
+  }
+  if (search.step === "room") {
+    return (
+      <RoomStep title={title} search={search} updateSearch={updateSearch} goToStep={goToStep} room={room} />
+    );
+  }
+  if (!state) {
+    return (
+      <ConnectingScreen
+        title={title}
+        statusText={statusText}
+        onOtherTables={() => goToStep("room")}
+        onRetry={manualReconnect}
+      />
+    );
+  }
+
+  const isCreator = Boolean(state.you?.isCreator);
+  const labels: [string, string] = [
+    `${names[0]} & ${names[2]}`,
+    `${names[1]} & ${names[3]}`,
+  ];
+
+  const tableMenu = (
+    <Popover>
+      <PopoverTrigger render={<Button size="icon-sm" variant="outline" aria-label="Table menu" />}>
+        <MenuIcon />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="paper w-52 gap-2 p-3">
+        <Button size="sm" variant="outline" className="w-full" onClick={() => shareRoomLink()}>
+          <Share2Icon />
+          Invite link
+        </Button>
+        <Button size="sm" variant="outline" className="w-full" onClick={() => manualReconnect()}>
+          <RefreshCwIcon />
+          Reconnect
+        </Button>
+        <Button size="sm" variant="secondary" className="w-full" onClick={() => goToStep("room")}>
+          Leave table
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+
+  if (!game) {
+    const { rules } = state;
+    const canStart = isCreator && state.players.length === 4 && state.status === "waiting";
+    return (
+      <div className="mx-auto grid w-full max-w-3xl gap-5 px-3 pt-6 sm:px-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="brass flex items-center gap-2 rounded-sm px-3 py-1.5">
+            <span className="rivet" />
+            <span className="font-[Fraunces] text-lg font-black">{state.roomName}</span>
+            <span className="text-xs font-extrabold tracking-wider uppercase opacity-70">
+              {state.players.length}/4 seated
+            </span>
+          </div>
+          {tableMenu}
+        </div>
+
+        <LobbySeats
+          players={state.players}
+          canArrange={isCreator}
+          onMove={(targetPlayerId, seatIndex) => send({ action: "set-seat", targetPlayerId, seatIndex })}
+        />
+
+        <section className="wood-plank grid gap-4 rounded-lg px-4 py-4 sm:px-6">
+          <div className="grid gap-3">
+            <p className="carved text-xs font-extrabold tracking-[0.2em] uppercase opacity-80">House rules</p>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              <div className="flex items-center gap-2">
+                <span className="carved text-sm font-bold">Play to</span>
+                <div className="flex items-center gap-1 rounded-md bg-black/25 p-1 shadow-[inset_0_2px_4px_rgb(0_0_0/0.5)]">
+                  {TARGET_SCORES.map((target) => (
+                    <Button
+                      key={target}
+                      size="sm"
+                      variant="outline"
+                      disabled={!isCreator}
+                      data-pressed={rules.targetScore === target ? "" : undefined}
+                      className="tabular-nums data-pressed:[--face:#e9c46a]"
+                      onClick={() => send({ action: "set-rules", rules: { targetScore: target } })}
+                    >
+                      {target}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <Toggle
+                checked={rules.nilEnabled}
+                disabled={!isCreator}
+                onChange={(nilEnabled) => send({ action: "set-rules", rules: { nilEnabled } })}
+              >
+                Nil (±100)
+              </Toggle>
+              <Toggle
+                checked={rules.blindNilEnabled}
+                disabled={!isCreator || !rules.nilEnabled}
+                onChange={(blindNilEnabled) => send({ action: "set-rules", rules: { blindNilEnabled } })}
+              >
+                Blind nil (±200)
+              </Toggle>
+            </div>
+            <p className="carved text-xs italic opacity-70">
+              Bags: +1 each, −100 at every 10. Blind nil only when your team trails by 100+. A team at −200 loses.
+            </p>
+          </div>
+
+          {isCreator ? (
+            <>
+              <p className="carved text-sm italic">
+                You're hosting. Drag name cards between chairs to pick partners: chairs across from each other play
+                together.
+              </p>
+              <BotControls
+                canAdd={state.players.length < 4}
+                canRemove={state.players.some((player) => player.isBot)}
+                difficulty={state.botDifficulty}
+                onAdd={() => send({ action: "add-bot" })}
+                onRemove={() => send({ action: "remove-bot" })}
+                onDifficulty={(botDifficulty) => send({ action: "set-bot-difficulty", botDifficulty })}
+              />
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                {!canStart ? <p className="carved text-sm italic opacity-80">Fill all four chairs to deal.</p> : null}
+                <Button variant="secondary" onClick={() => shareRoomLink()}>
+                  <Share2Icon />
+                  Invite
+                </Button>
+                <Button size="lg" variant="brass" disabled={!canStart} onClick={() => send({ action: "start-room" })}>
+                  Shuffle &amp; deal
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="carved italic">The host is arranging the table. Cards will be dealt shortly.</p>
+              <Button variant="secondary" onClick={() => shareRoomLink()}>
+                <Share2Icon />
+                Invite
+              </Button>
+            </div>
+          )}
+        </section>
+        <p className="carved text-center text-sm italic opacity-70">{statusText}</p>
+      </div>
+    );
+  }
+
+  const you = state.you;
+  const mySeat = you?.seatIndex ?? -1;
+  const anchorSeat = you ? you.seatIndex : 0;
+  const relativeOf = (seatIndex: number) => (seatIndex - anchorSeat + 4) % 4;
+  const isMyTurn = game.turn === mySeat && (game.phase === "bidding" || game.phase === "playing");
+  const legalPlaySet = new Set(state.legalPlays);
+  const myHand = sortHand(you?.hand ?? []);
+  const hiddenHand = Boolean(you && !you.cardsSeen && game.phase === "bidding");
+  const lastHand = game.history.at(-1);
+  const turnName = names[game.turn];
+  const partnerBid = mySeat >= 0 ? game.bids[(mySeat + 2) % 4] : null;
+  const tableTotal = game.bids.reduce((sum, bid) => sum + (bid?.tricks ?? 0), 0);
+
+  const turnPrompt = (() => {
+    if (!you) return "You're watching this table.";
+    if (game.phase === "game-over") return "That's the match.";
+    if (game.phase === "hand-over") return "Hand's done. Tally up.";
+    if (!isMyTurn) return `Waiting on ${turnName} ${game.phase === "bidding" ? "to bid" : "to play"}…`;
+    if (game.phase === "bidding") {
+      return hiddenHand ? "Bid blind nil, or look at your cards?" : "How many tricks will you take?";
+    }
+    if (game.currentTrick.length === 0) {
+      return game.spadesBroken ? "Your lead." : "Your lead. Spades aren't broken yet.";
+    }
+    return "Your play. Follow suit if you can.";
+  })();
+
+  const overlay =
+    sweptTrick !== null ? null : game.phase === "game-over" ? (
+      <div className="paper deal-in relative z-30 grid w-72 justify-items-center gap-1 rounded-sm px-5 py-5 text-center">
+        <p className="text-xs font-extrabold tracking-[0.25em] text-[#7a6248] uppercase">Match over</p>
+        <p className="font-[Fraunces] text-2xl leading-tight font-black">
+          {game.winner !== null ? `${labels[game.winner]} win` : "It's over"}
+        </p>
+        <p className="font-[Fraunces] text-4xl font-black text-[#7d1d1b] tabular-nums">
+          {game.score[0]} – {game.score[1]}
+        </p>
+        <div className="mt-2 flex gap-2">
+          <Button variant="outline" onClick={openStats}>
+            <BarChart3Icon />
+            The stats
+          </Button>
+          {isCreator ? (
+            <Button variant="brass" onClick={() => send({ action: "restart-match" })}>
+              New match
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    ) : game.phase === "hand-over" && lastHand ? (
+      <HandSummary
+        hand={lastHand}
+        labels={labels}
+        names={names}
+        onNext={() => send({ action: "start-next-hand" })}
+        onStats={openStats}
+      />
+    ) : null;
+
+  return (
+    <div className="mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 pb-10 sm:gap-4 sm:px-4 sm:pt-5">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Scoreboard labels={labels} game={game} target={state.rules.targetScore} />
+        </div>
+        <div className="grid gap-2">
+          {tableMenu}
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label="Match stats"
+            data-pressed={showStats ? "" : undefined}
+            onClick={() => (showStats ? setShowStats(false) : openStats())}
+          >
+            <BarChart3Icon />
+          </Button>
+        </div>
+      </div>
+
+      <div className="table-rail">
+        <div className="felt relative h-[min(54vh,540px)] min-h-[400px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]">
+          <div className="absolute top-3 left-3 z-10 grid gap-1.5 text-[#f4dcae]">
+            <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70">
+              {state.roomName} · Hand {game.handNumber}
+            </span>
+            <span
+              className={[
+                "flex w-max items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-extrabold tracking-wider uppercase",
+                game.spadesBroken
+                  ? "bg-[#fbf3e1] text-[#2a1d12] shadow-[0_2px_0_#a98d5d,0_6px_10px_rgb(0_0_0/0.45)]"
+                  : "bg-black/25 opacity-70",
+              ].join(" ")}
+            >
+              <SuitMark suit="spades" className="text-lg leading-none" />
+              {game.spadesBroken ? "Spades broken" : "Spades sealed"}
+            </span>
+          </div>
+
+          {[2, 1, 3, 0].map((relativeSeat) => {
+            const seatIndex = getAbsoluteSeat(anchorSeat, relativeSeat);
+            return (
+              <SeatPlate
+                key={seatIndex}
+                player={state.players.find((item) => item.seatIndex === seatIndex)}
+                relativeSeat={relativeSeat}
+                isTurn={(game.phase === "bidding" || game.phase === "playing") && seatIndex === game.turn}
+                isDealer={seatIndex === game.dealer}
+                bid={game.bids[seatIndex]}
+                tricks={game.tricksBySeat[seatIndex]}
+                showTricks={game.phase !== "bidding"}
+              />
+            );
+          })}
+
+          <div className="absolute inset-0 grid place-items-center">
+            <div className="relative size-[16em]">
+              {game.currentTrick.map((play) => (
+                <TrickSlotCard
+                  key={`${play.seat}-${play.card.id}`}
+                  card={play.card}
+                  relativeSeat={relativeOf(play.seat)}
+                  animate
+                />
+              ))}
+              {sweptTrick && game.currentTrick.length === 0 ? (
+                <TrickSweep
+                  key={`${sweptTrick.handNumber}-${sweptTrick.trickIndex}`}
+                  trick={sweptTrick}
+                  anchorSeat={anchorSeat}
+                  onDone={finishSweep}
+                />
+              ) : null}
+              {game.phase === "bidding" && game.currentTrick.length === 0 ? (
+                <div className="absolute inset-0 grid place-items-center">
+                  <p className="carved text-center font-[Fraunces] text-lg font-black">
+                    {tableTotal > 0 ? `${tableTotal} bid` : "Bidding"}
+                    <span className="block text-xs font-bold italic opacity-75">
+                      {13 - tableTotal >= 0 ? `${13 - tableTotal} left on the table` : `${tableTotal - 13} over 13`}
+                    </span>
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {overlay ? (
+            <div className="absolute inset-0 z-30 grid place-items-center bg-black/20 p-2">{overlay}</div>
+          ) : null}
+        </div>
+      </div>
+
+      {you ? (
+        <div className="relative z-10 -mt-[3.6em] px-2 text-[12px] sm:text-[16px]">
+          <div className="mx-auto flex min-h-[8.6em] w-max max-w-full items-end justify-center pb-1">
+            {hiddenHand
+              ? Array.from({ length: 13 }, (_, index) => {
+                  const offset = index - 6;
+                  return (
+                    <CardBack
+                      key={index}
+                      size="fluid"
+                      className="deal-in relative -ml-[3em] origin-bottom first:ml-0"
+                      style={{
+                        transform: `rotate(${offset * 3}deg) translateY(${offset * offset * 0.04}em)`,
+                        animationDelay: `${index * 40}ms`,
+                      }}
+                    />
+                  );
+                })
+              : myHand.map((card, index) => {
+                  const actionable =
+                    isMyTurn && game.phase === "playing" && legalPlaySet.has(card.id) && !sweptTrick;
+                  const waitingOnMe = isMyTurn && game.phase === "playing";
+                  const offset = index - (myHand.length - 1) / 2;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      disabled={!actionable}
+                      aria-label={`${actionable ? "Play " : ""}${card.rank} of ${card.suit}`}
+                      className="deal-in group/card relative -ml-[3em] origin-bottom cursor-pointer outline-none first:ml-0 disabled:cursor-default"
+                      style={{
+                        transform: `rotate(${offset * 3}deg) translateY(${offset * offset * 0.04}em)`,
+                        animationDelay: `${index * 40}ms`,
+                      }}
+                      onClick={() => send({ action: "play-card", cardId: card.id })}
+                    >
+                      <TableCard
+                        card={card}
+                        size="fluid"
+                        className={[
+                          "transition-[transform,box-shadow,filter] duration-150",
+                          actionable
+                            ? "-translate-y-3 shadow-[0_0_0_2px_#f6dc8e,0_0_18px_rgb(246_220_142/0.55),0_12px_18px_-6px_rgb(0_0_0/0.7)] group-hover/card:-translate-y-7 group-focus-visible/card:-translate-y-7"
+                            : waitingOnMe
+                              ? "brightness-[0.78] saturate-[0.7]"
+                              : "",
+                        ].join(" ")}
+                      />
+                    </button>
+                  );
+                })}
+          </div>
+        </div>
+      ) : null}
+
+      <div
+        className={[
+          "mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-3xl px-5 py-2 sm:-mt-1",
+          "bg-[#1a0d05]/80 shadow-[inset_0_2px_6px_rgb(0_0_0/0.7),0_1px_0_rgb(255_220_170/0.15)] ring-1 ring-[#c9a25a]/30",
+        ].join(" ")}
+      >
+        <p
+          className={[
+            "font-[Fraunces] text-base font-black sm:text-lg",
+            isMyTurn
+              ? "text-[#f6dc8e] [text-shadow:0_0_14px_rgb(246_220_142/0.5)]"
+              : "text-[#f4dcae]/75 italic",
+          ].join(" ")}
+        >
+          {turnPrompt}
+        </p>
+        {hiddenHand && you ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {isMyTurn && you.canBlindNil ? (
+              <Button variant="brass" onClick={() => send({ action: "bid", tricks: 0, blind: true })}>
+                Bid blind nil (±200)
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={() => send({ action: "reveal-cards" })}>
+              Look at my cards
+            </Button>
+          </div>
+        ) : isMyTurn && game.phase === "bidding" ? (
+          <BidPicker
+            key={game.handNumber}
+            rules={state.rules}
+            partnerBid={partnerBid}
+            tableTotal={tableTotal}
+            onBid={(tricks) => send({ action: "bid", tricks })}
+          />
+        ) : null}
+      </div>
+
+      <p className="carved text-center text-sm italic opacity-70">{statusText}</p>
+
+      {showStats ? (
+        <section ref={statsRef} className="paper relative mt-2 grid scroll-mt-4 gap-5 rounded-md px-4 pt-6 pb-6 sm:px-7">
+          <span className="rivet absolute top-2 left-2" />
+          <span className="rivet absolute top-2 right-2" />
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-2xl font-black">{isGameOver ? "Match report" : "Stats so far"}</h2>
+              <p className="text-sm text-[#7a6248] italic">
+                {historyLength} hand{historyLength === 1 ? "" : "s"} scored
+                {isGameOver ? "" : " · updates after every hand"}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setShowStats(false)}>
+              Hide
+            </Button>
+          </div>
+          {report ? (
+            <SpadesReport report={report} names={names} target={state.rules.targetScore} />
+          ) : (
+            <p className="py-6 text-center text-sm text-[#7a6248] italic">
+              Stats show up once the first hand is scored.
+            </p>
+          )}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function SpadesTitle() {
+  return (
+    <header className="grid justify-items-center gap-1 text-center">
+      <div className="flex items-center gap-3 text-2xl text-[#e7c983]/80">
+        <span className="text-[#e46a5a]">♥</span>
+        <span>♣</span>
+        <h1 className="carved text-5xl font-black tracking-tight">Spades</h1>
+        <span className="text-[#e46a5a]">♦</span>
+        <span>♠</span>
+      </div>
+      <p className="text-sm text-[#f4dcae]/70 italic">
+        Bid your tricks, mind your bags, spades are always trump.
+      </p>
+    </header>
+  );
+}
+
+export const Route = createFileRoute("/games/spades")({
+  validateSearch: (search): RoomSearch => parseRoomSearch(search),
+  component: SpadesRouteComponent,
+});

@@ -17,6 +17,10 @@ type PlayerState = {
   name: string;
   seatIndex: number;
   connected: boolean;
+  /** When a human last lost their connection; drives the auto-play grace period. */
+  disconnectedAt: number | null;
+  /** Private reconnect secret, only ever sent to the player who owns the seat. */
+  token: string;
   isBot: boolean;
   hand: Card[];
 };
@@ -85,12 +89,15 @@ type EuchreRoom = {
   };
   players: PlayerState[];
   game: EuchreGameState | null;
+  /** When the server should next act on its own (bot move, idle-player auto-play, next hand). */
+  autoActionAt: number | null;
 };
 
 type SessionAttachment = {
   sessionId: string;
   roomName: string;
   playerId: string;
+  connectedAt: number;
 };
 
 type BotDifficulty = "easy" | "medium" | "hard";
@@ -159,7 +166,13 @@ const RANKS: Rank[] = ["9", "10", "J", "Q", "K", "A"];
 const SUITS: Suit[] = ["clubs", "diamonds", "hearts", "spades"];
 const ROOM_SIZE = 4;
 const TARGET_SCORE = 10;
-const ROOM_TTL_MS = 60 * 60 * 1000;
+/** Rooms are removed after this long without any activity. */
+const ROOM_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
+/** Clients send a raw "ping" this often; the runtime answers without waking the object. */
+const HEARTBEAT_STALE_MS = 45 * 1000;
+const HEARTBEAT_SWEEP_MS = 20 * 1000;
+/** A disconnected human gets this long to come back before the server plays for them. */
+const DISCONNECT_GRACE_MS = 30 * 1000;
 const HAND_TRANSITION_MIN_DELAY_MS = 2200;
 const BOT_NAMES = [
   "Atlas",
@@ -201,12 +214,6 @@ const DIFFICULTY_SETTINGS: Record<
     bidThreshold: -5,
   },
 };
-
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 function buildCorsHeaders(origin: string | null) {
   return {
@@ -366,7 +373,6 @@ function jsonResponse(data: unknown, init?: ResponseInit) {
 export class WebSocketHibernationServer extends DurableObject {
   sessions: Map<WebSocket, SessionAttachment>;
   rooms: Map<string, EuchreRoom>;
-  autoAdvanceInFlight: Set<string>;
   ready: Promise<void>;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -374,7 +380,6 @@ export class WebSocketHibernationServer extends DurableObject {
 
     this.sessions = new Map();
     this.rooms = new Map();
-    this.autoAdvanceInFlight = new Set();
 
     this.ctx.getWebSockets().forEach((ws) => {
       const attachment = ws.deserializeAttachment();
@@ -404,9 +409,15 @@ export class WebSocketHibernationServer extends DurableObject {
         room.creatorPlayerId ??
         room.players.find((player) => !player.isBot)?.id ??
         null;
+      room.autoActionAt = room.autoActionAt ?? null;
       room.players.forEach((player) => {
         player.isBot = player.isBot ?? false;
+        player.token = player.token ?? crypto.randomUUID();
+        const wasConnected = player.connected;
         player.connected = player.isBot;
+        player.disconnectedAt = player.isBot
+          ? null
+          : (player.disconnectedAt ?? (wasConnected ? Date.now() : null));
       });
       if (room.game && room.game.handEndedAt === undefined) {
         room.game.handEndedAt = null;
@@ -422,8 +433,14 @@ export class WebSocketHibernationServer extends DurableObject {
       const player = room.players.find((item) => item.id === session.playerId);
       if (player) {
         player.connected = true;
+        player.disconnectedAt = null;
       }
     });
+
+    this.rooms.forEach((room) => {
+      this.scheduleAutoAction(room);
+    });
+    await this.syncAlarm();
   }
 
   async persistRooms() {
@@ -436,7 +453,7 @@ export class WebSocketHibernationServer extends DurableObject {
     const expiredRoomNames: string[] = [];
 
     this.rooms.forEach((room, roomName) => {
-      if (now - room.createdAt >= ROOM_TTL_MS) {
+      if (now - room.updatedAt >= ROOM_IDLE_TTL_MS) {
         expiredRoomNames.push(roomName);
       }
     });
@@ -447,14 +464,24 @@ export class WebSocketHibernationServer extends DurableObject {
 
     expiredRoomNames.forEach((roomName) => {
       this.rooms.delete(roomName);
-      this.sessions.forEach((session, ws) => {
-        if (session.roomName === roomName) {
-          ws.close(1001, "Room expired");
-        }
-      });
+      this.closeRoomSockets(roomName, "Room expired");
     });
 
     await this.persistRooms();
+  }
+
+  closeRoomSockets(roomName: string, reason: string) {
+    [...this.sessions.entries()].forEach(([ws, session]) => {
+      if (session.roomName !== roomName) {
+        return;
+      }
+      this.sessions.delete(ws);
+      try {
+        ws.close(1001, reason);
+      } catch {
+        // Already closed.
+      }
+    });
   }
 
   listRooms() {
@@ -507,6 +534,7 @@ export class WebSocketHibernationServer extends DurableObject {
             seatIndex: me.seatIndex,
             isCreator: viewerIsCreator,
             creatorToken: viewerIsCreator ? room.creatorToken : null,
+            playerToken: me.token,
             hand: me.hand,
           }
         : null,
@@ -549,7 +577,11 @@ export class WebSocketHibernationServer extends DurableObject {
   }
 
   sendToSocket(ws: WebSocket, payload: Record<string, unknown>) {
-    ws.send(JSON.stringify(payload));
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // The socket is already closing; its close handler cleans up the session.
+    }
   }
 
   broadcastRoom(roomName: string) {
@@ -1836,6 +1868,8 @@ export class WebSocketHibernationServer extends DurableObject {
       name: this.nextBotName(room),
       seatIndex,
       connected: true,
+      disconnectedAt: null,
+      token: crypto.randomUUID(),
       isBot: true,
       hand: [],
     });
@@ -2001,80 +2035,155 @@ export class WebSocketHibernationServer extends DurableObject {
     return false;
   }
 
-  queueAutoAdvance(roomName: string) {
-    if (this.autoAdvanceInFlight.has(roomName)) {
-      return;
-    }
-
-    this.autoAdvanceInFlight.add(roomName);
-    this.ctx.waitUntil(
-      this.runAutoAdvance(roomName).finally(() => {
-        this.autoAdvanceInFlight.delete(roomName);
-      })
-    );
-  }
-
-  getAutoActionDelayMs(room: EuchreRoom) {
+  /**
+   * Returns when the server should next act on its own in this room, or null when it is
+   * waiting on a connected human. Recomputed after every state change.
+   */
+  computeAutoActionAt(room: EuchreRoom, now = Date.now()): number | null {
     const game = room.game;
     if (!game || game.phase === "game-over") {
-      return 0;
+      return null;
     }
 
     if (game.phase === "hand-over") {
-      return room.players.some((player) => player.isBot) ? 3600 : 0;
+      if (!room.players.some((player) => player.isBot)) {
+        return null;
+      }
+      return (game.handEndedAt ?? now) + 3600;
     }
 
     const currentPlayer = this.getSeatPlayer(room, game.turnSeat);
     if (!currentPlayer) {
-      return 0;
+      return null;
     }
 
-    const isAutomatedActor = currentPlayer.isBot || !currentPlayer.connected;
-    if (!isAutomatedActor) {
-      return 0;
+    if (!currentPlayer.isBot && currentPlayer.connected) {
+      return null;
     }
 
     // Keep the completed-trick reveal visible before the next automated action.
-    if (
+    const afterTrickReveal =
       game.phase === "playing" &&
       game.currentTrick.length === 0 &&
-      game.completedTricks.length > 0
-    ) {
-      return this.getPostTrickPauseDelay(room);
-    }
+      game.completedTricks.length > 0;
+    const thinkDelay = afterTrickReveal
+      ? this.getPostTrickPauseDelay(room)
+      : currentPlayer.isBot
+        ? this.getBotThinkDelay(room)
+        : this.getDisconnectedPlayerThinkDelay();
 
+    const earliest = now + thinkDelay;
     if (currentPlayer.isBot) {
-      return this.getBotThinkDelay(room);
+      return earliest;
     }
 
-    return this.getDisconnectedPlayerThinkDelay();
+    // A human who dropped gets a grace period to reconnect before we play for them.
+    const graceEndsAt = (currentPlayer.disconnectedAt ?? now) + DISCONNECT_GRACE_MS;
+    return Math.max(earliest, graceEndsAt);
   }
 
-  async runAutoAdvance(roomName: string) {
-    for (let index = 0; index < 64; index += 1) {
-      const room = this.rooms.get(roomName);
-      if (!room) {
-        return;
-      }
+  scheduleAutoAction(room: EuchreRoom) {
+    room.autoActionAt = this.computeAutoActionAt(room);
+  }
 
-      const delayMs = this.getAutoActionDelayMs(room);
-      if (delayMs > 0) {
-        await sleep(delayMs);
-      }
+  /** Points the single Durable Object alarm at the earliest pending deadline. */
+  async syncAlarm() {
+    const now = Date.now();
+    const deadlines: number[] = [];
 
-      const acted = this.autoAdvanceOneTurn(room);
-      if (!acted) {
-        return;
+    this.rooms.forEach((room) => {
+      if (room.autoActionAt !== null) {
+        deadlines.push(room.autoActionAt);
       }
+      deadlines.push(room.updatedAt + ROOM_IDLE_TTL_MS);
+    });
 
-      await this.persistRooms();
-      this.broadcastRoom(roomName);
-
-      const phase = room.game?.phase;
-      if (!phase || phase === "game-over") {
-        return;
-      }
+    if (this.sessions.size > 0) {
+      deadlines.push(now + HEARTBEAT_SWEEP_MS);
     }
+
+    if (deadlines.length === 0) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+
+    await this.ctx.storage.setAlarm(Math.max(Math.min(...deadlines), now + 50));
+  }
+
+  /** Marks the player disconnected unless another live socket still represents them. */
+  markDisconnectedIfOrphaned(roomName: string, playerId: string) {
+    const room = this.rooms.get(roomName);
+    if (!room) {
+      return false;
+    }
+    const stillConnected = [...this.sessions.values()].some(
+      (session) => session.roomName === roomName && session.playerId === playerId
+    );
+    const player = this.getPlayerById(room, playerId);
+    if (!player || player.isBot || stillConnected || !player.connected) {
+      return false;
+    }
+    player.connected = false;
+    player.disconnectedAt = Date.now();
+    this.scheduleAutoAction(room);
+    return true;
+  }
+
+  /** Closes sockets whose client stopped sending heartbeats (sleeping phones, dead Wi-Fi). */
+  sweepStaleSockets(now: number) {
+    const touchedRooms = new Set<string>();
+
+    [...this.sessions.entries()].forEach(([ws, session]) => {
+      const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
+      const lastSeen = Math.max(lastPing, session.connectedAt ?? 0);
+      if (now - lastSeen < HEARTBEAT_STALE_MS) {
+        return;
+      }
+      this.sessions.delete(ws);
+      try {
+        ws.close(4001, "Heartbeat timeout");
+      } catch {
+        // Already closed.
+      }
+      if (this.markDisconnectedIfOrphaned(session.roomName, session.playerId)) {
+        touchedRooms.add(session.roomName);
+      }
+    });
+
+    return touchedRooms;
+  }
+
+  async alarm() {
+    await this.ready;
+    const now = Date.now();
+    const changedRooms = this.sweepStaleSockets(now);
+
+    this.rooms.forEach((room, roomName) => {
+      if (room.autoActionAt === null || room.autoActionAt > now) {
+        return;
+      }
+
+      let acted = false;
+      try {
+        acted = this.autoAdvanceOneTurn(room);
+      } catch (error) {
+        console.error(`Auto action failed in room ${roomName}`, error);
+      }
+
+      if (acted) {
+        room.updatedAt = now;
+        changedRooms.add(roomName);
+      }
+      this.scheduleAutoAction(room);
+    });
+
+    await this.pruneExpiredRooms();
+
+    if (changedRooms.size > 0) {
+      await this.persistRooms();
+      changedRooms.forEach((roomName) => this.broadcastRoom(roomName));
+    }
+    await this.syncAlarm();
   }
 
   handleAction(room: EuchreRoom, playerId: string, message: ClientEnvelope) {
@@ -2162,6 +2271,7 @@ export class WebSocketHibernationServer extends DurableObject {
     const providedCreatorToken =
       (url.searchParams.get("creatorToken") ?? "").trim() ||
       (request.headers.get(CREATOR_TOKEN_HEADER) ?? "").trim();
+    const providedPlayerToken = (url.searchParams.get("playerToken") ?? "").trim();
 
     if (!roomName) {
       return jsonResponse(
@@ -2183,9 +2293,17 @@ export class WebSocketHibernationServer extends DurableObject {
 
     const existingRoom = this.rooms.get(roomName);
 
+    // A retried create from someone already seated (reload, dropped first
+    // socket) is a rejoin, not a name collision.
+    const holdsSeatInExistingRoom = Boolean(
+      existingRoom &&
+        providedPlayerToken &&
+        existingRoom.players.some((player) => player.token === providedPlayerToken)
+    );
     if (
       createRoom &&
       existingRoom &&
+      !holdsSeatInExistingRoom &&
       (!providedCreatorToken || providedCreatorToken !== existingRoom.creatorToken)
     ) {
       return jsonResponse(
@@ -2222,6 +2340,7 @@ export class WebSocketHibernationServer extends DurableObject {
       },
       players: [],
       game: null,
+      autoActionAt: null,
     };
 
     if (room.password && room.password !== password) {
@@ -2247,7 +2366,10 @@ export class WebSocketHibernationServer extends DurableObject {
           { status: 409 }
         );
       }
-      if (existingPlayer.connected) {
+
+      const ownsSeat =
+        providedPlayerToken !== "" && providedPlayerToken === existingPlayer.token;
+      if (existingPlayer.connected && !ownsSeat) {
         return jsonResponse(
           {
             error: "Player name is already taken in this room.",
@@ -2256,7 +2378,25 @@ export class WebSocketHibernationServer extends DurableObject {
         );
       }
 
+      if (ownsSeat) {
+        // Same player on a fresh connection: retire any sockets the old one left behind.
+        [...this.sessions.entries()].forEach(([ws, session]) => {
+          if (session.roomName === roomName && session.playerId === existingPlayer.id) {
+            this.sessions.delete(ws);
+            try {
+              ws.close(4000, "Replaced by a newer connection");
+            } catch {
+              // Already closed.
+            }
+          }
+        });
+      } else {
+        // Someone new is claiming an abandoned seat; the old secret stops working.
+        existingPlayer.token = crypto.randomUUID();
+      }
+
       existingPlayer.connected = true;
+      existingPlayer.disconnectedAt = null;
       playerId = existingPlayer.id;
     } else {
       if (room.players.length >= room.maxPlayers) {
@@ -2290,6 +2430,8 @@ export class WebSocketHibernationServer extends DurableObject {
         name: playerName,
         seatIndex,
         connected: true,
+        disconnectedAt: null,
+        token: crypto.randomUUID(),
         isBot: false,
         hand: [],
       });
@@ -2317,14 +2459,16 @@ export class WebSocketHibernationServer extends DurableObject {
       sessionId,
       roomName,
       playerId,
+      connectedAt: Date.now(),
     };
 
     server.serializeAttachment(attachment);
     this.sessions.set(server, attachment);
 
+    this.scheduleAutoAction(room);
     await this.persistRooms();
     this.broadcastRoom(roomName);
-    this.queueAutoAdvance(roomName);
+    await this.syncAlarm();
 
     return new Response(null, {
       status: 101,
@@ -2353,12 +2497,9 @@ export class WebSocketHibernationServer extends DurableObject {
     }
 
     this.rooms.delete(roomName);
-    this.sessions.forEach((session, ws) => {
-      if (session.roomName === roomName) {
-        ws.close(1001, "Room deleted by creator");
-      }
-    });
+    this.closeRoomSockets(roomName, "Room deleted by creator");
     await this.persistRooms();
+    await this.syncAlarm();
 
     return jsonResponse({
       ok: true,
@@ -2462,6 +2603,7 @@ export class WebSocketHibernationServer extends DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    await this.ready;
     await this.pruneExpiredRooms();
 
     const session = this.sessions.get(ws);
@@ -2494,12 +2636,18 @@ export class WebSocketHibernationServer extends DurableObject {
       return;
     }
 
+    // Actions mutate the room in place; snapshot it so a rejected action can't leave
+    // half-applied state behind.
+    const snapshot = structuredClone(room);
     try {
       this.handleAction(room, session.playerId, payload);
+      room.updatedAt = Date.now();
+      this.scheduleAutoAction(room);
       await this.persistRooms();
       this.broadcastRoom(session.roomName);
-      this.queueAutoAdvance(session.roomName);
+      await this.syncAlarm();
     } catch (error) {
+      this.rooms.set(session.roomName, snapshot);
       this.sendToSocket(ws, {
         type: "error",
         message:
@@ -2511,6 +2659,15 @@ export class WebSocketHibernationServer extends DurableObject {
   }
 
   async webSocketClose(ws: WebSocket, _code: number, _reason: string) {
+    await this.handleSocketGone(ws);
+  }
+
+  async webSocketError(ws: WebSocket, _error: unknown) {
+    await this.handleSocketGone(ws);
+  }
+
+  async handleSocketGone(ws: WebSocket) {
+    await this.ready;
     const session = this.sessions.get(ws);
     this.sessions.delete(ws);
 
@@ -2518,26 +2675,27 @@ export class WebSocketHibernationServer extends DurableObject {
       return;
     }
 
-    const room = this.rooms.get(session.roomName);
-    if (!room) {
+    if (!this.markDisconnectedIfOrphaned(session.roomName, session.playerId)) {
       return;
     }
 
-    const player = this.getPlayerById(room, session.playerId);
-    if (player) {
-      player.connected = false;
-    }
-
-    room.updatedAt = Date.now();
-
     await this.persistRooms();
-    this.broadcastRoom(room.name);
-    this.queueAutoAdvance(room.name);
+    this.broadcastRoom(session.roomName);
+    await this.syncAlarm();
   }
 }
 
+export { SpadesServer } from "./spades-server";
+
 export default {
   async fetch(request, env, _ctx): Promise<Response> {
+    const url = new URL(request.url);
+    // Spades lives under /spades/*; the object sees the path without the prefix.
+    if (url.pathname === "/spades" || url.pathname.startsWith("/spades/")) {
+      url.pathname = url.pathname.slice("/spades".length) || "/";
+      const stub = env.SPADES_SERVER.getByName("spades-multiplayer");
+      return stub.fetch(new Request(url, request));
+    }
     const stub =
       env.WEBSOCKET_HIBERNATION_SERVER.getByName("euchre-multiplayer");
     return stub.fetch(request);

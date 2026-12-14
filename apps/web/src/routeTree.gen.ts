@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as GamesTabooRouteImport } from './routes/games.taboo'
+import { Route as GamesSpadesRouteImport } from './routes/games.spades'
 import { Route as GamesScorekeeperRouteImport } from './routes/games.scorekeeper'
 import { Route as GamesLetterBridgeRouteImport } from './routes/games.letter-bridge'
 import { Route as GamesEuchreRouteImport } from './routes/games.euchre'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const GamesTabooRoute = GamesTabooRouteImport.update({
   id: '/games/taboo',
   path: '/games/taboo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GamesSpadesRoute = GamesSpadesRouteImport.update({
+  id: '/games/spades',
+  path: '/games/spades',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GamesScorekeeperRoute = GamesScorekeeperRouteImport.update({
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/games/euchre': typeof GamesEuchreRoute
   '/games/letter-bridge': typeof GamesLetterBridgeRoute
   '/games/scorekeeper': typeof GamesScorekeeperRoute
+  '/games/spades': typeof GamesSpadesRoute
   '/games/taboo': typeof GamesTabooRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/games/euchre': typeof GamesEuchreRoute
   '/games/letter-bridge': typeof GamesLetterBridgeRoute
   '/games/scorekeeper': typeof GamesScorekeeperRoute
+  '/games/spades': typeof GamesSpadesRoute
   '/games/taboo': typeof GamesTabooRoute
 }
 export interface FileRoutesById {
@@ -70,6 +78,7 @@ export interface FileRoutesById {
   '/games/euchre': typeof GamesEuchreRoute
   '/games/letter-bridge': typeof GamesLetterBridgeRoute
   '/games/scorekeeper': typeof GamesScorekeeperRoute
+  '/games/spades': typeof GamesSpadesRoute
   '/games/taboo': typeof GamesTabooRoute
 }
 export interface FileRouteTypes {
@@ -80,6 +89,7 @@ export interface FileRouteTypes {
     | '/games/euchre'
     | '/games/letter-bridge'
     | '/games/scorekeeper'
+    | '/games/spades'
     | '/games/taboo'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -88,6 +98,7 @@ export interface FileRouteTypes {
     | '/games/euchre'
     | '/games/letter-bridge'
     | '/games/scorekeeper'
+    | '/games/spades'
     | '/games/taboo'
   id:
     | '__root__'
@@ -96,6 +107,7 @@ export interface FileRouteTypes {
     | '/games/euchre'
     | '/games/letter-bridge'
     | '/games/scorekeeper'
+    | '/games/spades'
     | '/games/taboo'
   fileRoutesById: FileRoutesById
 }
@@ -105,6 +117,7 @@ export interface RootRouteChildren {
   GamesEuchreRoute: typeof GamesEuchreRoute
   GamesLetterBridgeRoute: typeof GamesLetterBridgeRoute
   GamesScorekeeperRoute: typeof GamesScorekeeperRoute
+  GamesSpadesRoute: typeof GamesSpadesRoute
   GamesTabooRoute: typeof GamesTabooRoute
 }
 
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/games/taboo'
       fullPath: '/games/taboo'
       preLoaderRoute: typeof GamesTabooRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/games/spades': {
+      id: '/games/spades'
+      path: '/games/spades'
+      fullPath: '/games/spades'
+      preLoaderRoute: typeof GamesSpadesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/games/scorekeeper': {
@@ -161,6 +181,7 @@ const rootRouteChildren: RootRouteChildren = {
   GamesEuchreRoute: GamesEuchreRoute,
   GamesLetterBridgeRoute: GamesLetterBridgeRoute,
   GamesScorekeeperRoute: GamesScorekeeperRoute,
+  GamesSpadesRoute: GamesSpadesRoute,
   GamesTabooRoute: GamesTabooRoute,
 }
 export const routeTree = rootRouteImport

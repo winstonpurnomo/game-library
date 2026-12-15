@@ -272,7 +272,7 @@ function SeatPlate({
   return (
     <div
       className={[
-        "absolute z-10 flex items-center gap-2",
+        "absolute z-10 flex max-w-[42%] items-center gap-2",
         seatPositionClass(relativeSeat),
         vertical ? "flex-col" : relativeSeat === 2 ? "flex-col" : "flex-col-reverse",
       ].join(" ")}
@@ -305,7 +305,7 @@ function SeatPlate({
       <div
         data-seat-plate={relativeSeat}
         className={[
-          "relative flex min-w-28 items-center gap-2 rounded-md px-2.5 py-1.5 sm:min-w-36",
+          "relative flex min-w-28 max-w-full items-center gap-2 rounded-md px-2.5 py-1.5 sm:min-w-36",
           isTurn ? "brass turn-glow" : "bg-[#2b1a0e]/85 text-[#f4dcae] shadow-[inset_0_1px_0_rgb(255_220_170/0.2),0_4px_10px_rgb(0_0_0/0.5)] ring-1 ring-black/40",
           player && !player.connected && !player.isBot ? "opacity-60 grayscale" : "",
         ].join(" ")}
@@ -322,7 +322,7 @@ function SeatPlate({
                     player.connected ? "bg-[#7ee08a] text-[#7ee08a]" : "bg-[#e0715f] text-[#e0715f]",
                   ].join(" ")}
                 />
-                <span className="truncate">{player.name}</span>
+                <span className="truncate" title={player.name}>{player.name}</span>
               </p>
               <p className="text-[11px] font-bold tracking-wider uppercase opacity-75">
                 Team {teamLetter(player.seatIndex)}

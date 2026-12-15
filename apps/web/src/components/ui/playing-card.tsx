@@ -125,6 +125,21 @@ const COURT_GLYPH: Record<"J" | "Q" | "K", string> = {
   K: "♚︎",
 };
 
+const SUIT_PATH: Record<CardSuit, string> = {
+  hearts: "M12 22C10 20 1 13 1 7.8 1 1 9 0 12 5.6 15 0 23 1 23 7.8 23 13 14 20 12 22Z",
+  diamonds: "M12 0 22 12 12 24 2 12Z",
+  spades: "M12 0C10 3 1 9 1 14a5.5 5.5 0 0 0 10 3C11 20 9 22 7 23h10c-2-1-4-3-4-6a5.5 5.5 0 0 0 10-3C23 9 14 3 12 0Z",
+  clubs: "M9 10a5.5 5.5 0 1 1 6 0 5.5 5.5 0 1 1-2 7c0 3 2 5 4 6H7c2-1 4-3 4-6a5.5 5.5 0 1 1-2-7Z",
+};
+
+function SuitPip({ suit, className }: { suit: CardSuit; className: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <path d={SUIT_PATH[suit]} />
+    </svg>
+  );
+}
+
 function CornerIndex({
   rank,
   suit,
@@ -137,19 +152,19 @@ function CornerIndex({
   return (
     <span
       className={cn(
-        "absolute grid w-[0.9em] justify-items-center leading-none",
-        flipped ? "right-[0.22em] bottom-[0.28em] rotate-180" : "top-[0.28em] left-[0.22em]"
+        "absolute grid w-[1.12em] justify-items-center leading-none",
+        flipped ? "right-[0.14em] bottom-[0.2em] rotate-180" : "top-[0.2em] left-[0.14em]"
       )}
     >
       <span
         className={cn(
           "font-[Fraunces] font-bold tracking-[-0.06em]",
-          rank === "10" ? "text-[0.8em]" : "text-[0.95em]"
+          rank === "10" ? "text-[0.94em]" : "text-[1.15em]"
         )}
       >
         {rank}
       </span>
-      <span className="mt-[0.06em] text-[0.72em]">{SUIT_GLYPH[suit]}</span>
+      <SuitPip suit={suit} className="mt-[0.04em] size-[1.12em]" />
     </span>
   );
 }
@@ -157,18 +172,18 @@ function CornerIndex({
 function PipField({ rank, suit }: { rank: CardRank; suit: CardSuit }) {
   const layout = PIP_LAYOUT[rank] ?? [];
   return (
-    <div className="absolute inset-x-[1.7em] inset-y-[0.85em]">
+    <div className="absolute inset-x-[1.78em] inset-y-[0.85em]">
       {layout.map(([x, y], index) => (
         <span
           key={index}
-          className="absolute text-[1.1em] leading-none"
+          className="absolute"
           style={{
             left: `${x * 100}%`,
             top: `${y * 100}%`,
             transform: `translate(-50%, -50%)${y > 0.5 ? " rotate(180deg)" : ""}`,
           }}
         >
-          {SUIT_GLYPH[suit]}
+          <SuitPip suit={suit} className={layout.length > 6 ? "size-[0.96em]" : "size-[1.12em]"} />
         </span>
       ))}
     </div>
@@ -178,14 +193,7 @@ function PipField({ rank, suit }: { rank: CardRank; suit: CardSuit }) {
 function AceFace({ suit }: { suit: CardSuit }) {
   return (
     <div className="absolute inset-0 grid place-items-center">
-      <span
-        className={cn(
-          "leading-none drop-shadow-[0_1px_0_rgb(255_255_255/0.6)]",
-          suit === "spades" ? "text-[3.4em]" : "text-[2.6em]"
-        )}
-      >
-        {SUIT_GLYPH[suit]}
-      </span>
+      <SuitPip suit={suit} className="size-[3.4em] drop-shadow-[0_1px_0_rgb(255_255_255/0.6)]" />
     </div>
   );
 }
@@ -200,13 +208,13 @@ function CourtFace({ rank, suit }: { rank: "J" | "Q" | "K"; suit: CardSuit }) {
       )}
     >
       <span className="text-[1.55em] leading-none">{COURT_GLYPH[rank]}</span>
-      <span className="text-[0.7em] leading-none">{SUIT_GLYPH[suit]}</span>
+      <SuitPip suit={suit} className="size-[0.95em]" />
     </div>
   );
 
   return (
     <div
-      className="absolute inset-x-[1.2em] inset-y-[0.75em] overflow-hidden rounded-[0.18em] border-[0.08em]"
+      className="absolute inset-x-[1.34em] inset-y-[0.75em] overflow-hidden rounded-[0.18em] border-[0.08em]"
       style={{
         borderColor: red ? RED_INK : BLACK_INK,
         backgroundColor: red ? "#fbe7d6" : "#e9eef6",

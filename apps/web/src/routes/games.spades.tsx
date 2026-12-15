@@ -35,6 +35,7 @@ import {
   RoomStep,
   teamLetter,
 } from "@/components/room-setup";
+import { InfoTip } from "@/components/info-tip";
 import { SpadesReport } from "@/components/spades-report";
 import { Button } from "@/components/ui/button";
 import { CardBack } from "@/components/ui/playing-card";
@@ -439,14 +440,14 @@ function Toggle({
     >
       <span
         className={[
-          "relative inline-block h-6 w-11 rounded-full shadow-[inset_0_2px_4px_rgb(0_0_0/0.6)] transition-colors",
+          "relative inline-block h-5 w-9 rounded-full shadow-[inset_0_2px_4px_rgb(0_0_0/0.6)] transition-colors",
           checked ? "bg-[#4f8a4b]" : "bg-[#1d0f06]",
         ].join(" ")}
       >
         <span
           className={[
-            "brass absolute top-0.5 size-5 rounded-full transition-[left]",
-            checked ? "left-[22px]" : "left-0.5",
+            "brass absolute top-0.5 size-4 rounded-full transition-[left]",
+            checked ? "left-[18px]" : "left-0.5",
           ].join(" ")}
         />
       </span>
@@ -620,54 +621,53 @@ function SpadesRouteComponent() {
           onMove={(targetPlayerId, seatIndex) => send({ action: "set-seat", targetPlayerId, seatIndex })}
         />
 
-        <section className="wood-plank grid gap-4 rounded-lg px-4 py-4 sm:px-6">
-          <div className="grid gap-3">
-            <p className="carved text-xs font-extrabold tracking-[0.2em] uppercase opacity-80">House rules</p>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-              <div className="flex items-center gap-2">
-                <span className="carved text-sm font-bold">Play to</span>
-                <div className="flex items-center gap-1 rounded-md bg-black/25 p-1 shadow-[inset_0_2px_4px_rgb(0_0_0/0.5)]">
-                  {TARGET_SCORES.map((target) => (
-                    <Button
-                      key={target}
-                      size="sm"
-                      variant="outline"
-                      disabled={!isCreator}
-                      data-pressed={rules.targetScore === target ? "" : undefined}
-                      className="tabular-nums data-pressed:[--face:#e9c46a]"
-                      onClick={() => send({ action: "set-rules", rules: { targetScore: target } })}
-                    >
-                      {target}
-                    </Button>
-                  ))}
-                </div>
+        <section className="wood-plank grid gap-3 rounded-lg px-3 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+            <InfoTip
+              className="carved text-xs font-extrabold tracking-[0.2em] uppercase"
+              label="House rules"
+              placement="below-start"
+              hint="Nil is worth ±100, blind nil ±200 (only when your team trails by 100+). Bags score +1 each, −100 at every 10. A team at −200 loses."
+            />
+            <div className="flex items-center gap-1.5">
+              <span className="carved text-sm font-bold">To</span>
+              <div className="flex items-center gap-0.5 rounded-md bg-black/25 p-0.5 shadow-[inset_0_2px_4px_rgb(0_0_0/0.5)]">
+                {TARGET_SCORES.map((target) => (
+                  <Button
+                    key={target}
+                    size="xs"
+                    variant="outline"
+                    disabled={!isCreator}
+                    aria-label={`Play to ${target}`}
+                    data-pressed={rules.targetScore === target ? "" : undefined}
+                    className="tabular-nums data-pressed:[--face:#e9c46a]"
+                    onClick={() => send({ action: "set-rules", rules: { targetScore: target } })}
+                  >
+                    {target}
+                  </Button>
+                ))}
               </div>
-              <Toggle
-                checked={rules.nilEnabled}
-                disabled={!isCreator}
-                onChange={(nilEnabled) => send({ action: "set-rules", rules: { nilEnabled } })}
-              >
-                Nil (±100)
-              </Toggle>
-              <Toggle
-                checked={rules.blindNilEnabled}
-                disabled={!isCreator || !rules.nilEnabled}
-                onChange={(blindNilEnabled) => send({ action: "set-rules", rules: { blindNilEnabled } })}
-              >
-                Blind nil (±200)
-              </Toggle>
             </div>
-            <p className="carved text-xs italic opacity-70">
-              Bags: +1 each, −100 at every 10. Blind nil only when your team trails by 100+. A team at −200 loses.
-            </p>
+            <Toggle
+              checked={rules.nilEnabled}
+              disabled={!isCreator}
+              onChange={(nilEnabled) => send({ action: "set-rules", rules: { nilEnabled } })}
+            >
+              Nil
+            </Toggle>
+            <Toggle
+              checked={rules.blindNilEnabled}
+              disabled={!isCreator || !rules.nilEnabled}
+              onChange={(blindNilEnabled) => send({ action: "set-rules", rules: { blindNilEnabled } })}
+            >
+              Blind nil
+            </Toggle>
           </div>
+
+          <div className="h-px bg-black/25 shadow-[0_1px_0_rgb(255_255_255/0.08)]" />
 
           {isCreator ? (
             <>
-              <p className="carved text-sm italic">
-                You're hosting. Drag name cards between chairs to pick partners: chairs across from each other play
-                together.
-              </p>
               <BotControls
                 canAdd={state.players.length < 4}
                 canRemove={state.players.some((player) => player.isBot)}
@@ -676,21 +676,26 @@ function SpadesRouteComponent() {
                 onRemove={() => send({ action: "remove-bot" })}
                 onDifficulty={(botDifficulty) => send({ action: "set-bot-difficulty", botDifficulty })}
               />
-              <div className="flex flex-wrap items-center justify-end gap-3">
-                {!canStart ? <p className="carved text-sm italic opacity-80">Fill all four chairs to deal.</p> : null}
-                <Button variant="secondary" onClick={() => shareRoomLink()}>
+              <div className="flex items-center gap-2">
+                <InfoTip
+                  className="carved mr-auto text-sm italic"
+                  label="You're hosting"
+                  placement="below-start"
+                  hint="Drag name cards between chairs to pick partners. Chairs across from each other play together."
+                />
+                <Button size="sm" variant="secondary" onClick={() => shareRoomLink()}>
                   <Share2Icon />
                   Invite
                 </Button>
-                <Button size="lg" variant="brass" disabled={!canStart} onClick={() => send({ action: "start-room" })}>
-                  Shuffle &amp; deal
+                <Button variant="brass" disabled={!canStart} onClick={() => send({ action: "start-room" })}>
+                  {canStart ? "Shuffle & deal" : "Need 4 to deal"}
                 </Button>
               </div>
             </>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="carved italic">The host is arranging the table. Cards will be dealt shortly.</p>
-              <Button variant="secondary" onClick={() => shareRoomLink()}>
+            <div className="flex items-center justify-between gap-3">
+              <p className="carved text-sm italic">The host is arranging the table.</p>
+              <Button size="sm" variant="secondary" onClick={() => shareRoomLink()}>
                 <Share2Icon />
                 Invite
               </Button>

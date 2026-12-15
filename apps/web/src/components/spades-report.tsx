@@ -1,6 +1,8 @@
 import type { MatchReport, PlayerStats, TeamStats } from "@game/spades-core";
 import { useState, type ReactNode } from "react";
 
+import { Bubble } from "@/components/info-tip";
+
 /**
  * End-of-match (or mid-match) report for Spades: awards, where each player's
  * points came from, the score race, an advanced stat sheet and a hand log.
@@ -23,21 +25,6 @@ function pct(part: number, whole: number) {
 function signed(value: number, digits = 0) {
   const rounded = Number(value.toFixed(digits));
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(digits)}`;
-}
-
-/** Dark bubble shown on hover/focus of its group parent. */
-function Bubble({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <span
-      role="tooltip"
-      className={[
-        "pointer-events-none absolute z-30 w-max max-w-56 rounded-sm bg-[#2a1d12] px-2.5 py-1.5 text-left text-xs leading-snug font-normal text-[#f4dcae] opacity-0 shadow-[0_6px_16px_rgb(0_0_0/0.35)] transition-opacity duration-150",
-        className,
-      ].join(" ")}
-    >
-      {children}
-    </span>
-  );
 }
 
 function InfoTip({ label, hint }: { label: string; hint: string }) {

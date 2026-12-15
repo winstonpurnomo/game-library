@@ -41,7 +41,7 @@ function ToastProvider({
   ...props
 }: ToastProviderProps) {
   return (
-    <Toast.Provider toastManager={toastManager} {...props}>
+    <Toast.Provider toastManager={toastManager} limit={3} {...props}>
       {children}
       <Toasts position={position} />
     </Toast.Provider>

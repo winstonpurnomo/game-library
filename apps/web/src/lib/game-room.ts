@@ -146,6 +146,7 @@ export function useGameRoom<TState extends BaseRoomState>({
   const disconnectToastId = `${game}-disconnected`;
 
   const wsRef = useRef<WebSocket | null>(null);
+  const disconnectToastOpenRef = useRef(false);
   const [rooms, setRooms] = useState<ListedRoom[]>([]);
   const [roomListError, setRoomListError] = useState("");
   const [statusText, setStatusText] = useState(
@@ -279,8 +280,14 @@ export function useGameRoom<TState extends BaseRoomState>({
   }, [resetReconnectState]);
 
   const showDisconnectToast = useCallback(() => {
+    // base-ui stacks a new toast on every add(), even with the same id.
+    if (disconnectToastOpenRef.current) return;
+    disconnectToastOpenRef.current = true;
     toastManager.add({
       id: disconnectToastId,
+      onRemove: () => {
+        disconnectToastOpenRef.current = false;
+      },
       type: "warning",
       title: "Disconnected from room",
       description: "Reconnect now or wait for auto reconnect.",

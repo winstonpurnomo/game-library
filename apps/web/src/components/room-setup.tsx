@@ -10,7 +10,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { Link } from "@tanstack/react-router";
-import { BotIcon, LockIcon, RefreshCwIcon } from "lucide-react";
+import { BotIcon, LockIcon, MinusIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -523,18 +523,19 @@ export function BotControls({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" disabled={!canAdd} onClick={onAdd}>
+      <Button size="sm" variant="outline" disabled={!canAdd} onClick={onAdd} aria-label="Add bot">
+        <PlusIcon />
         <BotIcon />
-        Add bot
       </Button>
-      <Button variant="outline" disabled={!canRemove} onClick={onRemove}>
-        Remove bot
+      <Button size="sm" variant="outline" disabled={!canRemove} onClick={onRemove} aria-label="Remove bot">
+        <MinusIcon />
+        <BotIcon />
       </Button>
-      <div className="ml-auto flex items-center gap-1 rounded-md bg-black/25 p-1 shadow-[inset_0_2px_4px_rgb(0_0_0/0.5)]">
+      <div className="ml-auto flex items-center gap-0.5 rounded-md bg-black/25 p-0.5 shadow-[inset_0_2px_4px_rgb(0_0_0/0.5)]">
         {(["easy", "medium", "hard"] as const).map((level) => (
           <Button
             key={level}
-            size="sm"
+            size="xs"
             variant="outline"
             data-pressed={difficulty === level ? "" : undefined}
             className="capitalize data-pressed:[--face:#e9c46a]"

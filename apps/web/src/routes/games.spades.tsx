@@ -13,7 +13,7 @@ import {
   type TrickRecord,
 } from "@game/spades-core";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { BarChart3Icon, MenuIcon, RefreshCwIcon, Share2Icon } from "lucide-react";
+import { BarChart3Icon, HistoryIcon, MenuIcon, RefreshCwIcon, Share2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -38,7 +38,8 @@ import {
 import { InfoTip } from "@/components/info-tip";
 import { SpadesReport } from "@/components/spades-report";
 import { Button } from "@/components/ui/button";
-import { CardBack } from "@/components/ui/playing-card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { CardBack, SUIT_GLYPH, isRedSuit } from "@/components/ui/playing-card";
 import {
   Popover,
   PopoverContent,
@@ -68,6 +69,7 @@ type GameSnapshot = {
   turn: number;
   bids: (Bid | null)[];
   currentTrick: Play[];
+  tricks?: TrickRecord[];
   lastTrick: TrickRecord | null;
   tricksPlayed: number;
   tricksBySeat: number[];
@@ -478,6 +480,9 @@ function SpadesRouteComponent() {
 
   const [sweptTrick, setSweptTrick] = useState<SweptTrick | null>(null);
   const [showStats, setShowStats] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyHand, setHistoryHand] = useState<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const sweptKeyRef = useRef<string | null>(null);
   const sweepTimerRef = useRef<number | null>(null);
   const statsRef = useRef<HTMLDivElement | null>(null);
@@ -578,12 +583,28 @@ function SpadesRouteComponent() {
     `${names[1]} & ${names[3]}`,
   ];
 
+  const selectedHand = game?.history.find((hand) => hand.handNumber === historyHand);
+  const reviewingCurrent = game && (historyHand === null || historyHand === game.handNumber);
+  const reviewedTricks = reviewingCurrent ? (game.tricks ?? (game.lastTrick ? [game.lastTrick] : [])) : (selectedHand?.tricks ?? []);
+  const reviewedBids = reviewingCurrent ? game.bids : (selectedHand?.bids ?? []);
+
   const tableMenu = (
-    <Popover>
+    <>
+    <Popover open={menuOpen} onOpenChange={setMenuOpen}>
       <PopoverTrigger render={<Button size="icon-sm" variant="outline" aria-label="Table menu" />}>
         <MenuIcon />
       </PopoverTrigger>
       <PopoverContent align="end" className="paper w-52 gap-2 p-3">
+        {game ? (
+          <Button size="sm" variant="outline" className="w-full" onClick={() => {
+            setHistoryHand(game.handNumber);
+            setMenuOpen(false);
+            setShowHistory(true);
+          }}>
+            <HistoryIcon />
+            Event log
+          </Button>
+        ) : null}
         <Button size="sm" variant="outline" className="w-full" onClick={() => shareRoomLink()}>
           <Share2Icon />
           Invite link
@@ -597,6 +618,49 @@ function SpadesRouteComponent() {
         </Button>
       </PopoverContent>
     </Popover>
+    {game ? (
+      <Dialog open={showHistory} onOpenChange={setShowHistory}>
+        <DialogContent className="paper flex max-h-[min(85dvh,48rem)] flex-col gap-3 rounded-lg p-4 text-[#362315] sm:max-w-lg sm:p-6">
+          <DialogTitle className="pr-10 font-[Fraunces] text-2xl font-black">Event log</DialogTitle>
+          <DialogDescription className="text-[#72583c]">Review bids and completed tricks, newest first.</DialogDescription>
+          <div className="flex flex-wrap gap-1.5" aria-label="Choose a hand">
+            {[game.handNumber, ...game.history.map((hand) => hand.handNumber).filter((number) => number !== game.handNumber).reverse()].map((number) => (
+              <Button key={number} size="sm" variant="outline" data-pressed={(historyHand ?? game.handNumber) === number ? "" : undefined} className="data-pressed:[--face:#e9c46a]" onClick={() => setHistoryHand(number)}>
+                Hand {number}
+              </Button>
+            ))}
+          </div>
+          <div className="min-h-0 overflow-y-auto overscroll-contain pr-1">
+            <div className="grid gap-3">
+              <div className="rounded-md bg-[#4d301a]/10 p-3">
+                <h3 className="font-bold">Bids</h3>
+                <p className="mt-1 text-sm">{reviewedBids.map((bid, seat) => bid ? `${names[seat]}: ${bidLabel(bid)}` : null).filter(Boolean).join(" · ") || "No bids yet."}</p>
+              </div>
+              {[...reviewedTricks].reverse().map((trick) => (
+                <div key={trick.index} className="rounded-md bg-[#4d301a]/10 p-3">
+                  <div className="flex flex-wrap justify-between gap-x-2 font-bold">
+                    <span>Trick {trick.index + 1}</span>
+                    <span>{names[trick.winner]} won</span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {trick.plays.map(({ seat, card }) => (
+                      <div key={seat} className="rounded border border-[#a88657]/40 bg-[#fff8e8]/70 px-2 py-1">
+                        <span className="block truncate text-xs" title={names[seat]}>{names[seat]}</span>
+                        <span className={isRedSuit(card.suit) ? "font-bold text-[#b3261e]" : "font-bold text-[#17171d]"} aria-label={`${card.rank} of ${card.suit}`}>
+                          {card.rank}{SUIT_GLYPH[card.suit]}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {reviewedTricks.length === 0 ? <p className="py-3 text-center italic">No completed tricks yet.</p> : null}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    ) : null}
+    </>
   );
 
   if (!game) {
@@ -767,7 +831,7 @@ function SpadesRouteComponent() {
     ) : null;
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 pb-10 sm:gap-4 sm:px-4 sm:pt-5">
+    <div className="mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-4 sm:px-4 sm:pt-5 sm:pb-10">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <Scoreboard labels={labels} game={game} target={state.rules.targetScore} />

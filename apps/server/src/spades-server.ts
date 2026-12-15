@@ -237,6 +237,7 @@ export class SpadesServer extends DurableObject {
             turn: game.turn,
             bids: game.bids,
             currentTrick: game.currentTrick,
+            tricks: game.tricks,
             lastTrick: game.tricks.at(-1) ?? null,
             tricksPlayed: game.tricks.length,
             tricksBySeat: game.tricksBySeat,

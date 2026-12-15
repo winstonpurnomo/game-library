@@ -23,7 +23,7 @@ export function RootLayout() {
   return (
     <div className="wood-room min-h-dvh">
       <ToastProvider>
-        <main className={isHome || atCardTable ? "pb-6" : "pb-24"}>
+        <main className={atCardTable ? "sm:pb-6" : isHome ? "pb-6" : "pb-24"}>
           <Outlet />
         </main>
         {isHome || atCardTable ? null : (

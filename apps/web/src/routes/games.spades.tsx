@@ -143,14 +143,14 @@ function SeatPlate({
   return (
     <div
       className={[
-        "absolute z-10 flex max-w-[42%] items-center gap-2",
+        "absolute z-10 flex max-w-[42%] items-center gap-2 max-sm:gap-1",
         seatPositionClass(relativeSeat),
         relativeSeat === 0 ? "flex-col-reverse" : "flex-col",
       ].join(" ")}
     >
       {backs > 0 ? (
         <div
-          className="relative flex justify-center text-[7px] sm:text-[9px]"
+          className={`relative flex justify-center text-[5px] sm:text-[9px] ${relativeSeat === 2 ? "" : "max-sm:hidden"}`}
           style={{ width: `${5 + (backs - 1) * 1.1}em`, height: "7em" }}
         >
           {Array.from({ length: backs }, (_, index) => {
@@ -173,7 +173,7 @@ function SeatPlate({
       <div
         data-seat-plate={relativeSeat}
         className={[
-          "relative flex min-w-28 max-w-full items-center gap-2 rounded-md px-2.5 py-1.5 sm:min-w-36",
+          "relative flex min-w-28 max-w-full items-center gap-1 rounded-md px-1.5 py-1 sm:min-w-36 sm:gap-2 sm:px-2.5 sm:py-1.5",
           isTurn
             ? "brass turn-glow"
             : "bg-[#2b1a0e]/85 text-[#f4dcae] shadow-[inset_0_1px_0_rgb(255_220_170/0.2),0_4px_10px_rgb(0_0_0/0.5)] ring-1 ring-black/40",
@@ -192,7 +192,7 @@ function SeatPlate({
                 />
                 <span className="truncate" title={player.name}>{player.name}</span>
               </p>
-              <p className="text-[11px] font-bold tracking-wider uppercase opacity-75">
+              <p className="truncate text-[11px] font-bold tracking-wider uppercase opacity-75">
                 Team {teamLetter(player.seatIndex)}
                 {player.isBot ? " · Bot" : ""}
                 {!player.connected && !player.isBot ? " · Away" : ""}
@@ -258,7 +258,7 @@ function Scoreboard({
   target: number;
 }) {
   return (
-    <div className="wood-plank grid gap-2 rounded-lg px-4 py-2.5 sm:grid-cols-2 sm:gap-6">
+    <div className="wood-plank grid gap-1 rounded-lg px-2 py-1.5 sm:grid-cols-2 sm:px-4 sm:py-2.5 sm:gap-6">
       {([0, 1] as const).map((team) => {
         const seats = team === 0 ? [0, 2] : [1, 3];
         const contract = seats.reduce((sum, seat) => sum + (game.bids[seat]?.tricks ?? 0), 0);
@@ -328,7 +328,7 @@ function HandSummary({
   onStats: () => void;
 }) {
   return (
-    <div className="paper deal-in relative z-30 grid w-[min(92vw,26rem)] gap-3 rounded-sm px-5 py-4">
+    <div className="paper deal-in relative z-30 grid max-h-full w-full max-w-[26rem] gap-3 overflow-y-auto rounded-sm px-3 py-4 sm:px-5">
       <p className="text-center text-xs font-extrabold tracking-[0.25em] text-[#7a6248] uppercase">
         Hand {hand.handNumber}
       </p>
@@ -389,14 +389,14 @@ function BidPicker({
 
   return (
     <div className="grid w-full gap-2">
-      <div className="flex flex-wrap justify-center gap-1">
+      <div className="flex flex-wrap justify-center gap-1 max-sm:grid max-sm:grid-cols-7">
         {options.map((tricks) => (
           <Button
             key={tricks}
             size="sm"
             variant="outline"
             data-pressed={pending === tricks ? "" : undefined}
-            className="min-w-9 px-2 tabular-nums data-pressed:[--face:#e9c46a]"
+            className="min-w-0 px-1 tabular-nums sm:min-w-9 sm:px-2 data-pressed:[--face:#e9c46a]"
             onClick={() => setPending(tricks)}
           >
             {tricks === 0 ? "Nil" : tricks}
@@ -485,7 +485,6 @@ function SpadesRouteComponent() {
   const [menuOpen, setMenuOpen] = useState(false);
   const sweptKeyRef = useRef<string | null>(null);
   const sweepTimerRef = useRef<number | null>(null);
-  const statsRef = useRef<HTMLDivElement | null>(null);
 
   const finishSweep = useCallback(() => {
     if (sweepTimerRef.current !== null) {
@@ -545,12 +544,7 @@ function SpadesRouteComponent() {
     if (isGameOver) setShowStats(true);
   }, [isGameOver]);
 
-  const openStats = () => {
-    setShowStats(true);
-    window.requestAnimationFrame(() =>
-      statsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-    );
-  };
+  const openStats = () => setShowStats(true);
 
   const goToStep = (step: SetupStep) =>
     navigate({ search: (previous: RoomSearch) => ({ ...previous, step }) });
@@ -831,7 +825,7 @@ function SpadesRouteComponent() {
     ) : null;
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-4 sm:px-4 sm:pt-5 sm:pb-10">
+    <div className="mobile-table mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-4 sm:px-4 sm:pt-5 sm:pb-10">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <Scoreboard labels={labels} game={game} target={state.rules.targetScore} />
@@ -852,7 +846,7 @@ function SpadesRouteComponent() {
 
       <div className="table-rail">
         <div className="felt relative h-[min(54vh,540px)] min-h-[400px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]">
-          <div className="absolute top-3 left-3 z-10 grid gap-1.5 text-[#f4dcae]">
+          <div className="absolute top-1 left-2 z-10 grid gap-0.5 sm:top-3 sm:left-3 sm:gap-1.5 text-[#f4dcae]">
             <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70">
               {state.roomName} · Hand {game.handNumber}
             </span>
@@ -885,7 +879,7 @@ function SpadesRouteComponent() {
             );
           })}
 
-          <div className="absolute inset-0 grid place-items-center">
+          <div className="absolute inset-0 grid place-items-center max-sm:bottom-6 max-sm:z-20 max-sm:pointer-events-none">
             <div className="relative size-[16em]">
               {game.currentTrick.map((play) => (
                 <TrickSlotCard
@@ -917,7 +911,7 @@ function SpadesRouteComponent() {
           </div>
 
           {overlay ? (
-            <div className="absolute inset-0 z-30 grid place-items-center bg-black/20 p-2">{overlay}</div>
+            <div className="absolute inset-0 z-30 grid grid-cols-1 grid-rows-1 place-items-center bg-black/20 p-2">{overlay}</div>
           ) : null}
         </div>
       </div>
@@ -979,7 +973,7 @@ function SpadesRouteComponent() {
 
       <div
         className={[
-          "mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-3xl px-5 py-2 sm:-mt-1",
+          "mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-3xl px-2 py-2 sm:gap-y-2 sm:px-5 sm:-mt-1",
           "bg-[#1a0d05]/80 shadow-[inset_0_2px_6px_rgb(0_0_0/0.7),0_1px_0_rgb(255_220_170/0.15)] ring-1 ring-[#c9a25a]/30",
         ].join(" ")}
       >
@@ -1015,33 +1009,30 @@ function SpadesRouteComponent() {
         ) : null}
       </div>
 
-      <p className="carved text-center text-sm italic opacity-70">{statusText}</p>
+      <p className="carved text-center text-xs italic opacity-70 sm:text-sm">{statusText}</p>
 
-      {showStats ? (
-        <section ref={statsRef} className="paper relative mt-2 grid scroll-mt-4 gap-5 rounded-md px-4 pt-6 pb-6 sm:px-7">
-          <span className="rivet absolute top-2 left-2" />
-          <span className="rivet absolute top-2 right-2" />
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-2xl font-black">{isGameOver ? "Match report" : "Stats so far"}</h2>
-              <p className="text-sm text-[#7a6248] italic">
-                {historyLength} hand{historyLength === 1 ? "" : "s"} scored
-                {isGameOver ? "" : " · updates after every hand"}
-              </p>
-            </div>
-            <Button size="sm" variant="outline" onClick={() => setShowStats(false)}>
-              Hide
-            </Button>
+      <Dialog open={showStats} onOpenChange={setShowStats}>
+        <DialogContent className="paper flex max-h-[90dvh] flex-col gap-3 rounded-lg p-4 sm:max-w-4xl sm:p-6">
+          <div className="pr-10">
+            <DialogTitle className="font-[Fraunces] text-2xl font-black">
+              {isGameOver ? "Match report" : "Stats so far"}
+            </DialogTitle>
+            <DialogDescription className="text-[#7a6248] italic">
+              {historyLength} hand{historyLength === 1 ? "" : "s"} scored
+              {isGameOver ? "" : " · updates after every hand"}
+            </DialogDescription>
           </div>
-          {report ? (
-            <SpadesReport report={report} names={names} target={state.rules.targetScore} />
-          ) : (
-            <p className="py-6 text-center text-sm text-[#7a6248] italic">
-              Stats show up once the first hand is scored.
-            </p>
-          )}
-        </section>
-      ) : null}
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            {report ? (
+              <SpadesReport report={report} names={names} target={state.rules.targetScore} />
+            ) : (
+              <p className="py-6 text-center text-sm text-[#7a6248] italic">
+                Stats show up once the first hand is scored.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

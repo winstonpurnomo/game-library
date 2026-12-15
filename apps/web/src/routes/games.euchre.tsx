@@ -272,7 +272,7 @@ function SeatPlate({
   return (
     <div
       className={[
-        "absolute z-10 flex max-w-[42%] items-center gap-2",
+        "absolute z-10 flex max-w-[42%] items-center gap-2 max-sm:gap-1",
         seatPositionClass(relativeSeat),
         vertical ? "flex-col" : relativeSeat === 2 ? "flex-col" : "flex-col-reverse",
       ].join(" ")}
@@ -280,7 +280,8 @@ function SeatPlate({
       {backs > 0 ? (
         <div
           className={[
-            "relative flex justify-center text-[8px] sm:text-[10px]",
+            "relative flex justify-center text-[5px] sm:text-[10px]",
+            vertical ? "max-sm:hidden" : "",
             isSittingOut ? "opacity-40" : "",
           ].join(" ")}
           style={{ width: `${5 + (backs - 1) * 1.3}em`, height: "7em" }}
@@ -305,7 +306,7 @@ function SeatPlate({
       <div
         data-seat-plate={relativeSeat}
         className={[
-          "relative flex min-w-28 max-w-full items-center gap-2 rounded-md px-2.5 py-1.5 sm:min-w-36",
+          "relative flex min-w-28 max-w-full items-center gap-1 rounded-md px-1.5 py-1 sm:min-w-36 sm:gap-2 sm:px-2.5 sm:py-1.5",
           isTurn ? "brass turn-glow" : "bg-[#2b1a0e]/85 text-[#f4dcae] shadow-[inset_0_1px_0_rgb(255_220_170/0.2),0_4px_10px_rgb(0_0_0/0.5)] ring-1 ring-black/40",
           player && !player.connected && !player.isBot ? "opacity-60 grayscale" : "",
         ].join(" ")}
@@ -324,7 +325,7 @@ function SeatPlate({
                 />
                 <span className="truncate" title={player.name}>{player.name}</span>
               </p>
-              <p className="text-[11px] font-bold tracking-wider uppercase opacity-75">
+              <p className="truncate text-[11px] font-bold tracking-wider uppercase opacity-75">
                 Team {teamLetter(player.seatIndex)}
                 {player.isBot ? " · Bot" : ""}
                 {!player.connected && !player.isBot ? " · Away" : ""}
@@ -414,7 +415,7 @@ function Scoreboard({
   target: number;
 }) {
   return (
-    <div className="wood-plank grid gap-2 rounded-lg px-4 py-2.5 sm:grid-cols-2 sm:gap-6">
+    <div className="wood-plank grid gap-1 rounded-lg px-2 py-1.5 sm:grid-cols-2 sm:px-4 sm:py-2.5 sm:gap-6">
       <PegRail label={teamA} score={scoreA} target={target} pegColor="#d9483b" />
       <PegRail label={teamB} score={scoreB} target={target} pegColor="#3f7fd0" />
     </div>
@@ -983,7 +984,7 @@ function EuchreRouteComponent() {
   })();
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 sm:gap-4 sm:px-4 sm:pt-5">
+    <div className="mobile-table mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 sm:gap-4 sm:px-4 sm:pt-5">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <Scoreboard
@@ -999,7 +1000,7 @@ function EuchreRouteComponent() {
 
       <div className="table-rail">
         <div className="felt relative h-[min(52vh,520px)] min-h-[380px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]">
-          <div className="absolute top-3 left-3 z-10 grid gap-1.5 text-[#f4dcae]">
+          <div className="absolute top-1 left-2 z-10 grid gap-0.5 sm:top-3 sm:left-3 sm:gap-1.5 text-[#f4dcae]">
             <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70">
               {state.roomName} · Hand {game.handNumber}
             </span>
@@ -1066,7 +1067,7 @@ function EuchreRouteComponent() {
             );
           })}
 
-          <div className="absolute inset-0 grid place-items-center">
+          <div className="absolute inset-0 grid place-items-center max-sm:bottom-6 max-sm:z-20 max-sm:pointer-events-none">
             <div className="relative size-[16em]">
               {game.currentTrick.map((play) => (
                 <TrickSlotCard
@@ -1256,7 +1257,7 @@ function EuchreRouteComponent() {
           ) : null}
       </div>
 
-      <p className="carved text-center text-sm italic opacity-70">{statusText}</p>
+      <p className="carved text-center text-xs italic opacity-70 sm:text-sm">{statusText}</p>
     </div>
   );
 }

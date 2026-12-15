@@ -70,15 +70,13 @@ export function getRelativeSeat(anchorSeat: number, seatIndex: number) {
 
 export function seatPositionClass(relativeSeat: number) {
   if (relativeSeat === 0) {
-    return "bottom-3 left-3 sm:left-4";
-  }
-  if (relativeSeat === 1) {
-    return "left-2 top-1/2 -translate-y-1/2 sm:left-4";
+    return "bottom-5 left-3 max-sm:max-w-[78%] sm:bottom-3 sm:left-4";
   }
   if (relativeSeat === 2) {
-    return "left-1/2 top-3 -translate-x-1/2";
+    return "left-1/2 top-3 -translate-x-1/2 max-sm:max-w-[78%]";
   }
-  return "right-2 top-1/2 -translate-y-1/2 sm:right-4";
+  const edge = relativeSeat === 1 ? "left-2 sm:left-4" : "right-2 sm:right-4";
+  return `${edge} top-[calc(50%+4rem)] max-sm:w-[46%] max-sm:max-w-none sm:top-1/2 sm:-translate-y-1/2`;
 }
 
 /** Where each seat's card lands in the middle of the felt, and where it is tossed from. */

@@ -243,6 +243,26 @@
     0 0 0 1px #2a1408;
 }
 
+@media (width < 40rem) {
+  .mobile-table {
+    min-height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(23.5rem, 1fr);
+    gap: 0.5rem;
+    padding-block: 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .mobile-table .table-rail {
+    padding: 0.5rem;
+    border-radius: 1.9rem;
+  }
+
+  .mobile-table .felt {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
 /* Brass hardware: plaques, tabs, rivets. */
 .brass {
   color: #3b2606;

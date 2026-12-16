@@ -17,14 +17,19 @@ import { BarChart3Icon, HistoryIcon, MenuIcon, RefreshCwIcon, Share2Icon } from 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  CasinoChip,
+  ChipTray,
   DealerChip,
+  FeltPrint,
   SuitMark,
   TRICK_SWEEP_TOTAL_MS,
   TableCard,
   TrickSlotCard,
   TrickSweep,
+  TurnPill,
   getAbsoluteSeat,
   seatPositionClass,
+  useTapToPlay,
   type SweptTrick,
 } from "@/components/card-table";
 import {
@@ -52,6 +57,7 @@ import {
   type RoomSearch,
   type SetupStep,
 } from "@/lib/game-room";
+import { useTableAttention } from "@/lib/table-attention";
 
 type PlayerSnapshot = {
   id: string;
@@ -139,13 +145,16 @@ function SeatPlate({
   const backs = relativeSeat !== 0 && player ? Math.min(player.handCount, 7) : 0;
   const nil = bid?.tricks === 0;
   const nilBroken = nil && tricks > 0;
+  // Side seats shrink to slim tiles on phones so the trick fits between them.
+  const side = relativeSeat === 1 || relativeSeat === 3;
 
   return (
     <div
       className={[
-        "absolute z-10 flex max-w-[42%] items-center gap-2 max-sm:gap-1",
-        seatPositionClass(relativeSeat),
-        relativeSeat === 0 ? "flex-col-reverse" : "flex-col",
+        "z-10 flex items-center gap-2 max-sm:gap-1",
+        relativeSeat === 0
+          ? "relative shrink-0 flex-col-reverse"
+          : `absolute max-w-[42%] flex-col ${seatPositionClass(relativeSeat)} ${relativeSeat === 2 ? "" : "side-seat"}`,
       ].join(" ")}
     >
       {backs > 0 ? (
@@ -173,18 +182,29 @@ function SeatPlate({
       <div
         data-seat-plate={relativeSeat}
         className={[
-          "relative flex min-w-28 max-w-full items-center gap-1 rounded-md px-1.5 py-1 sm:min-w-36 sm:gap-2 sm:px-2.5 sm:py-1.5",
+          "relative flex max-w-full items-center gap-1 rounded-md px-1.5 py-1 sm:min-w-36 sm:gap-2 sm:px-2.5 sm:py-1.5",
+          side ? "max-sm:w-[5.75rem] max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5" : relativeSeat === 0 ? "min-w-[8.75rem] shrink-0" : "min-w-28",
           isTurn
             ? "brass turn-glow"
             : "bg-[#2b1a0e]/85 text-[#f4dcae] shadow-[inset_0_1px_0_rgb(255_220_170/0.2),0_4px_10px_rgb(0_0_0/0.5)] ring-1 ring-black/40",
           player && !player.connected && !player.isBot ? "opacity-60 grayscale" : "",
         ].join(" ")}
       >
-        {isDealer ? <DealerChip /> : null}
+        {isDealer ? (
+          <span
+            className={
+              side
+                ? `max-sm:absolute max-sm:-top-3 max-sm:z-10 max-sm:scale-75 ${relativeSeat === 3 ? "max-sm:-left-3" : "max-sm:-right-3"}`
+                : ""
+            }
+          >
+            <DealerChip />
+          </span>
+        ) : null}
         <div className="min-w-0 flex-1 leading-tight">
           {player ? (
             <>
-              <p className="flex items-center gap-1.5 truncate text-sm font-extrabold">
+              <p className="flex items-center gap-1.5 truncate text-sm font-extrabold max-sm:text-[13px]">
                 <span
                   aria-hidden
                   className="inline-block size-2 shrink-0 rounded-full"
@@ -192,7 +212,9 @@ function SeatPlate({
                 />
                 <span className="truncate" title={player.name}>{player.name}</span>
               </p>
-              <p className="truncate text-[11px] font-bold tracking-wider uppercase opacity-75">
+              <p
+                className={`truncate text-[11px] font-bold tracking-wider uppercase opacity-75 ${side ? "max-sm:hidden" : ""}`}
+              >
                 Team {teamLetter(player.seatIndex)}
                 {player.isBot ? " · Bot" : ""}
                 {!player.connected && !player.isBot ? " · Away" : ""}
@@ -207,6 +229,7 @@ function SeatPlate({
             title={nil ? (nilBroken ? "Nil broken" : "Going nil") : `Bid ${bid.tricks}, took ${tricks}`}
             className={[
               "grid min-w-9 shrink-0 justify-items-center rounded-sm px-1.5 py-0.5 shadow-[0_1px_0_#a98d5d]",
+              side ? "max-sm:flex max-sm:items-baseline max-sm:justify-center max-sm:gap-1" : "",
               nil
                 ? nilBroken
                   ? "bg-[#a3261c] text-[#fbf3e1]"
@@ -235,7 +258,7 @@ function BagPips({ bags }: { bags: number }) {
         <span
           key={index}
           className={[
-            "size-2 rounded-full",
+            "size-1.5 rounded-full sm:size-2",
             index < inCycle
               ? index >= 7
                 ? "bg-[#e0715f] shadow-[0_0_4px_#e0715f]"
@@ -258,34 +281,35 @@ function Scoreboard({
   target: number;
 }) {
   return (
-    <div className="wood-plank grid gap-1 rounded-lg px-2 py-1.5 sm:grid-cols-2 sm:px-4 sm:py-2.5 sm:gap-6">
+    <div className="wood-plank grid grid-cols-2 gap-x-3 rounded-lg px-2.5 py-1.5 sm:gap-x-6 sm:px-4 sm:py-2.5">
       {([0, 1] as const).map((team) => {
         const seats = team === 0 ? [0, 2] : [1, 3];
         const contract = seats.reduce((sum, seat) => sum + (game.bids[seat]?.tricks ?? 0), 0);
         const allBid = seats.every((seat) => game.bids[seat]);
         const took = seats.reduce((sum, seat) => sum + game.tricksBySeat[seat], 0);
+        const showTook = game.phase === "playing" || (game.phase === "bidding" && allBid);
         return (
-          <div key={team} className="grid gap-1">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="carved flex min-w-0 items-center gap-1.5 truncate text-xs font-extrabold tracking-wider uppercase">
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TEAM_COLOR[team] }} />
-                <span className="truncate">{labels[team]}</span>
-              </span>
-              <span className="carved font-[Fraunces] text-2xl leading-none font-black tabular-nums">
+          <div key={team} className="grid min-w-0 gap-0.5 sm:gap-1">
+            <span className="carved flex min-w-0 items-center gap-1.5 text-[10px] font-extrabold tracking-wider uppercase sm:text-xs">
+              <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TEAM_COLOR[team] }} />
+              <span className="truncate">{labels[team]}</span>
+            </span>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="carved font-[Fraunces] text-xl leading-none font-black tabular-nums sm:text-2xl">
                 {game.score[team]}
-                <span className="ml-1 text-xs opacity-60">/ {target}</span>
+                <span className="ml-0.5 text-[10px] opacity-60 sm:text-xs">/{target}</span>
               </span>
-            </div>
-            <div className="carved flex items-center justify-between gap-2 text-[11px] font-bold">
-              <span className="flex items-center gap-1.5">
-                Bags <BagPips bags={game.bags[team]} />
-              </span>
-              {game.phase === "playing" || (game.phase === "bidding" && allBid) ? (
-                <span className="tabular-nums">
-                  Took {took} of {contract}
+              {showTook ? (
+                <span className="carved text-[11px] font-bold tabular-nums" title={`Took ${took} of ${contract}`}>
+                  {took}/{contract}
+                  <span className="ml-0.5 opacity-70">tricks</span>
                 </span>
               ) : null}
             </div>
+            <span className="carved flex items-center gap-1.5 text-[10px] font-bold sm:text-[11px]">
+              <span className="max-sm:sr-only">Bags</span>
+              <BagPips bags={game.bags[team]} />
+            </span>
           </div>
         );
       })}
@@ -371,14 +395,15 @@ function HandSummary({
   );
 }
 
-function BidPicker({
+function BidTray({
   rules,
-  partnerBid,
+  others,
   tableTotal,
   onBid,
 }: {
   rules: SpadesRules;
-  partnerBid: Bid | null;
+  /** Left opponent, partner, right opponent: in table order. */
+  others: { seat: number; name: string; bid: Bid | null; partner: boolean }[];
   tableTotal: number;
   onBid: (tricks: number) => void;
 }) {
@@ -386,39 +411,74 @@ function BidPicker({
   const options = Array.from({ length: 14 }, (_, tricks) => tricks).filter(
     (tricks) => tricks > 0 || rules.nilEnabled
   );
+  const left = 13 - tableTotal;
 
   return (
-    <div className="grid w-full gap-2">
-      <div className="flex flex-wrap justify-center gap-1 max-sm:grid max-sm:grid-cols-7">
-        {options.map((tricks) => (
-          <Button
-            key={tricks}
-            size="sm"
-            variant="outline"
-            data-pressed={pending === tricks ? "" : undefined}
-            className="min-w-0 px-1 tabular-nums sm:min-w-9 sm:px-2 data-pressed:[--face:#e9c46a]"
-            onClick={() => setPending(tricks)}
+    <ChipTray
+      title="Your bid"
+      aside={left >= 0 ? `${left} left of 13` : `${-left} over 13`}
+    >
+      <ul className="grid grid-cols-3 gap-1.5" aria-label="Bids so far">
+        {others.map((other) => (
+          <li
+            key={other.seat}
+            className="flex min-w-0 items-center justify-between gap-1 rounded-md bg-black/30 py-1 pr-1 pl-2 shadow-[inset_0_1px_2px_rgb(0_0_0/0.5)]"
           >
-            {tricks === 0 ? "Nil" : tricks}
-          </Button>
+            <span className="min-w-0 leading-tight">
+              <span className="flex items-center gap-1 text-xs font-bold text-[#f4dcae]">
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: TEAM_COLOR[other.seat % 2] }}
+                />
+                <span className="truncate">{other.name}</span>
+              </span>
+              <span className="block text-[9px] font-extrabold tracking-wider text-[#f4dcae]/60 uppercase">
+                {other.partner ? "Partner" : "Opponent"}
+              </span>
+            </span>
+            <span
+              className={[
+                "grid h-6 min-w-6 shrink-0 place-items-center rounded-sm px-1 font-[Fraunces] text-sm font-black tabular-nums",
+                other.bid
+                  ? other.bid.tricks === 0
+                    ? "bg-[#2a1d12] text-[11px] text-[#f6dc8e] ring-1 ring-[#f6dc8e]/60"
+                    : "bg-[#fbf3e1] text-[#2a1d12] shadow-[0_1px_0_#a98d5d]"
+                  : "text-[#f4dcae]/45",
+              ].join(" ")}
+            >
+              {other.bid ? (other.bid.tricks === 0 ? (other.bid.blind ? "BN" : "Nil") : other.bid.tricks) : "…"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="grid grid-cols-7 gap-1 px-0.5 pt-1 sm:gap-2">
+        {options.map((tricks) => (
+          <CasinoChip
+            key={tricks}
+            tone={tricks === 0 ? "black" : "ivory"}
+            selected={pending === tricks}
+            aria-label={tricks === 0 ? "Nil" : `Bid ${tricks}`}
+            aria-pressed={pending === tricks}
+            className={tricks === 0 ? "text-[11px] sm:text-xs" : "text-base sm:text-lg"}
+            // Tapping the lifted chip again places the bid.
+            onClick={() => (pending === tricks ? onBid(tricks) : setPending(tricks))}
+          >
+            {tricks === 0 ? "NIL" : tricks}
+          </CasinoChip>
         ))}
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <p className="carved text-xs italic opacity-80">
-          {partnerBid ? `Partner bid ${bidLabel(partnerBid)}. ` : ""}
-          {tableTotal > 0 ? `Table has bid ${tableTotal} of 13.` : "You're first to bid."}
-        </p>
-        <Button
-          variant="brass"
-          disabled={pending === null}
-          onClick={() => {
-            if (pending !== null) onBid(pending);
-          }}
-        >
-          {pending === null ? "Pick a bid" : pending === 0 ? "Bid nil" : `Bid ${pending}`}
-        </Button>
-      </div>
-    </div>
+      <Button
+        variant="brass"
+        className="w-full"
+        disabled={pending === null}
+        onClick={() => {
+          if (pending !== null) onBid(pending);
+        }}
+      >
+        {pending === null ? "Tap a chip" : pending === 0 ? "Bid nil" : `Bid ${pending}`}
+      </Button>
+    </ChipTray>
   );
 }
 
@@ -546,6 +606,17 @@ function SpadesRouteComponent() {
 
   const openStats = () => setShowStats(true);
 
+  const myTurnNow = Boolean(
+    state?.you &&
+      game &&
+      game.turn === state.you.seatIndex &&
+      (game.phase === "bidding" || game.phase === "playing")
+  );
+  useTableAttention({ seated: Boolean(game && state?.you), myTurn: myTurnNow, game: "Spades" });
+  const { armedId, tap } = useTapToPlay(
+    game ? `${game.handNumber}-${game.tricksPlayed}-${game.currentTrick.length}-${game.turn}` : ""
+  );
+
   const goToStep = (step: SetupStep) =>
     navigate({ search: (previous: RoomSearch) => ({ ...previous, step }) });
   const updateSearch = (patch: Partial<RoomSearch>) =>
@@ -589,6 +660,15 @@ function SpadesRouteComponent() {
         <MenuIcon />
       </PopoverTrigger>
       <PopoverContent align="end" className="paper w-52 gap-2 p-3">
+        {game ? (
+          <Button size="sm" variant="outline" className="w-full" onClick={() => {
+            setMenuOpen(false);
+            openStats();
+          }}>
+            <BarChart3Icon />
+            Match stats
+          </Button>
+        ) : null}
         {game ? (
           <Button size="sm" variant="outline" className="w-full" onClick={() => {
             setHistoryHand(game.handNumber);
@@ -775,7 +855,6 @@ function SpadesRouteComponent() {
   const hiddenHand = Boolean(you && !you.cardsSeen && game.phase === "bidding");
   const lastHand = game.history.at(-1);
   const turnName = names[game.turn];
-  const partnerBid = mySeat >= 0 ? game.bids[(mySeat + 2) % 4] : null;
   const tableTotal = game.bids.reduce((sum, bid) => sum + (bid?.tricks ?? 0), 0);
 
   const turnPrompt = (() => {
@@ -824,46 +903,60 @@ function SpadesRouteComponent() {
       />
     ) : null;
 
+  const otherSeats = [1, 2, 3].map((relativeSeat) => {
+    const seat = getAbsoluteSeat(anchorSeat, relativeSeat);
+    return { seat, name: names[seat], bid: game.bids[seat], partner: relativeSeat === 2 };
+  });
+  const biddingNow = isMyTurn && game.phase === "bidding" && !hiddenHand;
+  const showTray = Boolean(you) && !overlay && (hiddenHand || biddingNow);
+  const mySeatPlate = you ? (
+    <SeatPlate
+      player={state.players.find((item) => item.seatIndex === mySeat)}
+      relativeSeat={0}
+      isTurn={isMyTurn}
+      isDealer={mySeat === game.dealer}
+      bid={game.bids[mySeat]}
+      tricks={game.tricksBySeat[mySeat]}
+      showTricks={game.phase !== "bidding"}
+    />
+  ) : null;
+
   return (
-    <div className="mobile-table mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-4 sm:px-4 sm:pt-5 sm:pb-10">
-      <div className="flex items-start gap-2">
+    <div className="mobile-table mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 sm:gap-4 sm:px-4 sm:pt-5 sm:pb-6">
+      <div className="flex items-start gap-1.5 sm:gap-2">
         <div className="min-w-0 flex-1">
           <Scoreboard labels={labels} game={game} target={state.rules.targetScore} />
         </div>
-        <div className="grid gap-2">
-          {tableMenu}
-          <Button
-            size="icon-sm"
-            variant="outline"
-            aria-label="Match stats"
-            data-pressed={showStats ? "" : undefined}
-            onClick={() => (showStats ? setShowStats(false) : openStats())}
-          >
-            <BarChart3Icon />
-          </Button>
-        </div>
+        {tableMenu}
       </div>
 
       <div className="table-rail">
-        <div className="felt relative h-[min(54vh,540px)] min-h-[400px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]">
-          <div className="absolute top-1 left-2 z-10 grid gap-0.5 sm:top-3 sm:left-3 sm:gap-1.5 text-[#f4dcae]">
-            <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70">
+        <div
+          data-tray={showTray ? "" : undefined}
+          className="felt relative h-[min(56vh,560px)] min-h-[420px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]"
+        >
+          <div className="absolute top-1.5 left-2 z-10 grid gap-0.5 text-[#f4dcae] sm:top-3 sm:left-3 sm:gap-1.5">
+            <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70 max-sm:hidden">
               {state.roomName} · Hand {game.handNumber}
             </span>
             <span
+              title={game.spadesBroken ? "Spades broken" : "Spades sealed"}
               className={[
-                "flex w-max items-center gap-1.5 rounded-md px-2 py-1 text-[10px] font-extrabold tracking-wider uppercase",
+                "flex w-max items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] font-extrabold tracking-wider uppercase sm:px-2",
                 game.spadesBroken
                   ? "bg-[#fbf3e1] text-[#2a1d12] shadow-[0_2px_0_#a98d5d,0_6px_10px_rgb(0_0_0/0.45)]"
                   : "bg-black/25 opacity-70",
               ].join(" ")}
             >
               <SuitMark suit="spades" className="text-lg leading-none" />
-              {game.spadesBroken ? "Spades broken" : "Spades sealed"}
+              <span className="max-sm:sr-only">{game.spadesBroken ? "Spades broken" : "Spades sealed"}</span>
             </span>
           </div>
+          <span className="absolute top-2 right-2.5 z-10 text-[10px] font-extrabold tracking-[0.2em] text-[#f4dcae]/70 uppercase sm:hidden">
+            Hand {game.handNumber}
+          </span>
 
-          {[2, 1, 3, 0].map((relativeSeat) => {
+          {[2, 1, 3].map((relativeSeat) => {
             const seatIndex = getAbsoluteSeat(anchorSeat, relativeSeat);
             return (
               <SeatPlate
@@ -879,8 +972,12 @@ function SpadesRouteComponent() {
             );
           })}
 
-          <div className="absolute inset-0 grid place-items-center max-sm:bottom-6 max-sm:z-20 max-sm:pointer-events-none">
+          <div className="pointer-events-none absolute inset-x-0 top-0 bottom-20 z-20 grid place-items-center sm:bottom-24">
             <div className="relative size-[16em]">
+              <FeltPrint
+                top="SPADES ALWAYS TRUMP"
+                bottom={state.rules.nilEnabled ? "NIL PAYS 100 · TEN BAGS COST 100" : "TEN BAGS COST 100"}
+              />
               {game.currentTrick.map((play) => (
                 <TrickSlotCard
                   key={`${play.seat}-${play.card.id}`}
@@ -897,7 +994,7 @@ function SpadesRouteComponent() {
                   onDone={finishSweep}
                 />
               ) : null}
-              {game.phase === "bidding" && game.currentTrick.length === 0 ? (
+              {game.phase === "bidding" && game.currentTrick.length === 0 && !showTray ? (
                 <div className="absolute inset-0 grid place-items-center">
                   <p className="carved text-center font-[Fraunces] text-lg font-black">
                     {tableTotal > 0 ? `${tableTotal} bid` : "Bidding"}
@@ -910,6 +1007,59 @@ function SpadesRouteComponent() {
             </div>
           </div>
 
+          <div
+            className={[
+              "absolute inset-x-1.5 bottom-[3.4rem] z-20 flex flex-col justify-end gap-1.5 sm:inset-x-4",
+              showTray && you ? "sm:bottom-12" : "sm:bottom-[4.6rem]",
+            ].join(" ")}
+          >
+            {showTray && you ? (
+              hiddenHand ? (
+                <ChipTray
+                  title={isMyTurn && you.canBlindNil ? "Blind nil?" : "Your cards are face down"}
+                  aside={isMyTurn ? "Your bid" : `${turnName} to bid`}
+                  detail={
+                    isMyTurn && you.canBlindNil
+                      ? "Bid nil without looking for ±200. Or turn your cards over."
+                      : "Turn them over when you're ready."
+                  }
+                >
+                  <div className="flex gap-2">
+                    <Button variant="outline" className="flex-1" onClick={() => send({ action: "reveal-cards" })}>
+                      Look at my cards
+                    </Button>
+                    {isMyTurn && you.canBlindNil ? (
+                      <Button
+                        variant="brass"
+                        className="flex-1"
+                        onClick={() => send({ action: "bid", tricks: 0, blind: true })}
+                      >
+                        Blind nil
+                      </Button>
+                    ) : null}
+                  </div>
+                </ChipTray>
+              ) : (
+                <BidTray
+                  key={game.handNumber}
+                  rules={state.rules}
+                  others={otherSeats}
+                  tableTotal={tableTotal}
+                  onBid={(tricks) => send({ action: "bid", tricks })}
+                />
+              )
+            ) : (
+              <div className="flex items-end justify-between gap-2">
+                {mySeatPlate}
+                {overlay ? null : (
+                  <TurnPill active={isMyTurn}>
+                    {isMyTurn && game.phase === "playing" && armedId ? "Tap again to play" : turnPrompt}
+                  </TurnPill>
+                )}
+              </div>
+            )}
+          </div>
+
           {overlay ? (
             <div className="absolute inset-0 z-30 grid grid-cols-1 grid-rows-1 place-items-center bg-black/20 p-2">{overlay}</div>
           ) : null}
@@ -917,7 +1067,7 @@ function SpadesRouteComponent() {
       </div>
 
       {you ? (
-        <div className="relative z-10 -mt-[3.6em] px-2 text-[12px] sm:text-[16px]">
+        <div className="relative z-10 -mt-[3.6em] px-1 text-[clamp(10px,3.05vw,12px)] sm:px-2 sm:text-[16px]">
           <div className="mx-auto flex min-h-[8.6em] w-max max-w-full items-end justify-center pb-1">
             {hiddenHand
               ? Array.from({ length: 13 }, (_, index) => {
@@ -938,6 +1088,7 @@ function SpadesRouteComponent() {
                   const actionable =
                     isMyTurn && game.phase === "playing" && legalPlaySet.has(card.id) && !sweptTrick;
                   const waitingOnMe = isMyTurn && game.phase === "playing";
+                  const armed = actionable && armedId === card.id;
                   const offset = index - (myHand.length - 1) / 2;
                   return (
                     <button
@@ -949,19 +1100,22 @@ function SpadesRouteComponent() {
                       style={{
                         transform: `rotate(${offset * 3}deg) translateY(${offset * offset * 0.04}em)`,
                         animationDelay: `${index * 40}ms`,
+                        zIndex: armed ? 20 : undefined,
                       }}
-                      onClick={() => send({ action: "play-card", cardId: card.id })}
+                      onClick={() => tap(card.id, () => send({ action: "play-card", cardId: card.id }))}
                     >
                       <TableCard
                         card={card}
                         size="fluid"
                         className={[
                           "transition-[transform,box-shadow,filter] duration-150",
-                          actionable
-                            ? "-translate-y-3 shadow-[0_0_0_2px_#f6dc8e,0_0_18px_rgb(246_220_142/0.55),0_12px_18px_-6px_rgb(0_0_0/0.7)] group-hover/card:-translate-y-7 group-focus-visible/card:-translate-y-7"
-                            : waitingOnMe
-                              ? "brightness-[0.78] saturate-[0.7]"
-                              : "",
+                          armed
+                            ? "-translate-y-9 shadow-[0_0_0_3px_#f6dc8e,0_0_26px_rgb(246_220_142/0.8),0_16px_22px_-6px_rgb(0_0_0/0.7)]"
+                            : actionable
+                              ? "-translate-y-3 shadow-[0_0_0_2px_#f6dc8e,0_0_18px_rgb(246_220_142/0.55),0_12px_18px_-6px_rgb(0_0_0/0.7)] [@media(hover:hover)]:group-hover/card:-translate-y-7 group-focus-visible/card:-translate-y-7"
+                              : waitingOnMe
+                                ? "brightness-[0.78] saturate-[0.7]"
+                                : "",
                         ].join(" ")}
                       />
                     </button>
@@ -971,45 +1125,7 @@ function SpadesRouteComponent() {
         </div>
       ) : null}
 
-      <div
-        className={[
-          "mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-3xl px-2 py-2 sm:gap-y-2 sm:px-5 sm:-mt-1",
-          "bg-[#1a0d05]/80 shadow-[inset_0_2px_6px_rgb(0_0_0/0.7),0_1px_0_rgb(255_220_170/0.15)] ring-1 ring-[#c9a25a]/30",
-        ].join(" ")}
-      >
-        <p
-          className={[
-            "font-[Fraunces] text-base font-black sm:text-lg",
-            isMyTurn
-              ? "text-[#f6dc8e] [text-shadow:0_0_14px_rgb(246_220_142/0.5)]"
-              : "text-[#f4dcae]/75 italic",
-          ].join(" ")}
-        >
-          {turnPrompt}
-        </p>
-        {hiddenHand && you ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {isMyTurn && you.canBlindNil ? (
-              <Button variant="brass" onClick={() => send({ action: "bid", tricks: 0, blind: true })}>
-                Bid blind nil (±200)
-              </Button>
-            ) : null}
-            <Button variant="outline" onClick={() => send({ action: "reveal-cards" })}>
-              Look at my cards
-            </Button>
-          </div>
-        ) : isMyTurn && game.phase === "bidding" ? (
-          <BidPicker
-            key={game.handNumber}
-            rules={state.rules}
-            partnerBid={partnerBid}
-            tableTotal={tableTotal}
-            onBid={(tricks) => send({ action: "bid", tricks })}
-          />
-        ) : null}
-      </div>
-
-      <p className="carved text-center text-xs italic opacity-70 sm:text-sm">{statusText}</p>
+      <p className="carved text-center text-sm italic opacity-70 max-sm:hidden">{statusText}</p>
 
       <Dialog open={showStats} onOpenChange={setShowStats}>
         <DialogContent className="paper flex max-h-[90dvh] flex-col gap-3 rounded-lg p-4 sm:max-w-4xl sm:p-6">

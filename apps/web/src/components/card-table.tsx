@@ -1,4 +1,13 @@
-import { type CSSProperties, useLayoutEffect, useRef } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   type CardRank,
@@ -8,6 +17,7 @@ import {
   SUIT_GLYPH,
   isRedSuit,
 } from "@/components/ui/playing-card";
+import { cn } from "@/lib/utils";
 
 /** Shared felt-table pieces for trick-taking games (Euchre, Spades). */
 
@@ -68,15 +78,18 @@ export function getRelativeSeat(anchorSeat: number, seatIndex: number) {
   return (seatIndex - anchorSeat + 4) % 4;
 }
 
+/**
+ * Opponents and partner sit around the felt. Your own plate lives in the
+ * felt's bottom dock instead, next to the turn prompt and chip tray.
+ * On phones the side seats are slim tiles level with the trick, so the
+ * played cards fit between them.
+ */
 export function seatPositionClass(relativeSeat: number) {
-  if (relativeSeat === 0) {
-    return "bottom-5 left-3 max-sm:max-w-[78%] sm:bottom-3 sm:left-4";
-  }
   if (relativeSeat === 2) {
-    return "left-1/2 top-3 -translate-x-1/2 max-sm:max-w-[78%]";
+    return "left-1/2 top-2 -translate-x-1/2 max-sm:max-w-[62%] sm:top-3";
   }
-  const edge = relativeSeat === 1 ? "left-2 sm:left-4" : "right-2 sm:right-4";
-  return `${edge} top-[calc(50%+4rem)] max-sm:w-[46%] max-sm:max-w-none sm:top-1/2 sm:-translate-y-1/2`;
+  const edge = relativeSeat === 1 ? "left-1.5 sm:left-4" : "right-1.5 sm:right-4";
+  return `${edge} top-[calc(50%-2.5rem)] -translate-y-1/2 sm:top-1/2`;
 }
 
 /** Where each seat's card lands in the middle of the felt, and where it is tossed from. */
@@ -399,3 +412,142 @@ export function SuitMark({ suit, className }: { suit: CardSuit; className?: stri
   );
 }
 
+
+/** Clay poker chip button. */
+export function CasinoChip({
+  tone = "ivory",
+  selected,
+  className,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  tone?: "ivory" | "black";
+  selected?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      data-tone={tone}
+      data-selected={selected ? "" : undefined}
+      className={cn("casino-chip", className)}
+      {...props}
+    >
+      <span className="relative z-10 leading-none">{children}</span>
+    </button>
+  );
+}
+
+/** The betting area printed on the felt: where your decision chips sit. */
+export function ChipTray({
+  title,
+  aside,
+  detail,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  aside?: ReactNode;
+  detail?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={cn(
+        "chip-tray tray-in mx-auto grid w-full max-w-[27rem] gap-2 rounded-2xl px-2.5 py-2.5 sm:px-4 sm:py-3",
+        className
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-3 px-0.5">
+        <h2 className="font-[Fraunces] text-lg leading-none font-black text-[#f6dc8e] [text-shadow:0_1px_0_rgb(0_0_0/0.6)]">
+          {title}
+        </h2>
+        {aside ? (
+          <span className="text-[11px] font-extrabold tracking-wider text-[#f4dcae]/80 uppercase tabular-nums">
+            {aside}
+          </span>
+        ) : null}
+      </div>
+      {detail ? <p className="-mt-1 px-0.5 text-xs text-[#f4dcae]/75 italic">{detail}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+/** One-line turn prompt that sits in the felt's bottom dock. */
+export function TurnPill({ active, children }: { active: boolean; children: ReactNode }) {
+  return (
+    <p
+      aria-live="polite"
+      className={cn(
+        "min-w-0 rounded-full px-3 py-1.5 text-center font-[Fraunces] text-sm leading-tight font-black sm:text-base",
+        "bg-[#0d0704]/70 shadow-[inset_0_1px_3px_rgb(0_0_0/0.7),0_1px_0_rgb(255_220_170/0.12)] ring-1 ring-[#c9a25a]/30",
+        active
+          ? "text-[#f6dc8e] [text-shadow:0_0_12px_rgb(246_220_142/0.55)]"
+          : "font-bold text-[#f4dcae]/75 italic"
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** Gold lettering printed on the baize, like a casino table layout. */
+export function FeltPrint({ top, bottom }: { top: string; bottom: string }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 300 300"
+      className="pointer-events-none absolute top-1/2 left-1/2 size-[23em] -translate-x-1/2 -translate-y-1/2 select-none"
+    >
+      <defs>
+        <path id={`${id}-top`} d="M 34 150 A 116 116 0 0 1 266 150" />
+        <path id={`${id}-bottom`} d="M 28 150 A 122 122 0 0 0 272 150" />
+      </defs>
+      <g fill="#f6dc8e" fillOpacity="0.2" fontFamily="Fraunces, serif" fontWeight="700" letterSpacing="3.5">
+        <text fontSize="14">
+          <textPath href={`#${id}-top`} startOffset="50%" textAnchor="middle">
+            {top}
+          </textPath>
+        </text>
+        <text fontSize="11">
+          <textPath href={`#${id}-bottom`} startOffset="50%" textAnchor="middle">
+            {bottom}
+          </textPath>
+        </text>
+      </g>
+      <circle cx="150" cy="150" r="98" fill="none" stroke="#f6dc8e" strokeOpacity="0.12" strokeWidth="1" />
+      <circle cx="150" cy="150" r="94" fill="none" stroke="#f6dc8e" strokeOpacity="0.08" strokeWidth="0.75" strokeDasharray="2 4" />
+    </svg>
+  );
+}
+
+/**
+ * Fanned cards overlap heavily on a phone, so a touch first lifts the card
+ * and a second touch plays it. Mouse and keyboard play on the first click.
+ */
+export function useTapToPlay(resetKey: string) {
+  const [armed, setArmed] = useState<{ id: string; key: string } | null>(null);
+  const coarseRef = useRef(false);
+  useEffect(() => {
+    const query = window.matchMedia("(pointer: coarse)");
+    coarseRef.current = query.matches;
+    const update = () => {
+      coarseRef.current = query.matches;
+    };
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  const armedId = armed && armed.key === resetKey ? armed.id : null;
+  const tap = (cardId: string, play: () => void) => {
+    if (coarseRef.current && armedId !== cardId) {
+      setArmed({ id: cardId, key: resetKey });
+      return;
+    }
+    setArmed(null);
+    play();
+  };
+  return { armedId, tap };
+}

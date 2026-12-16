@@ -5,15 +5,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CardBack } from "@/components/ui/playing-card";
 import {
+  CasinoChip,
+  ChipTray,
   DealerChip,
+  FeltPrint,
   SuitMark,
   TRICK_SWEEP_TOTAL_MS,
   TableCard,
   TrickSlotCard,
   TrickSweep,
+  TurnPill,
   getAbsoluteSeat,
   seatPositionClass,
   trickCaptureTargetClass,
+  useTapToPlay,
 } from "@/components/card-table";
 import {
   BotControls,
@@ -35,6 +40,7 @@ import {
   type RoomSearch,
   type SetupStep,
 } from "@/lib/game-room";
+import { useTableAttention } from "@/lib/table-attention";
 
 type Suit = "clubs" | "diamonds" | "hearts" | "spades";
 type Rank = "9" | "10" | "J" | "Q" | "K" | "A";
@@ -272,9 +278,10 @@ function SeatPlate({
   return (
     <div
       className={[
-        "absolute z-10 flex max-w-[42%] items-center gap-2 max-sm:gap-1",
-        seatPositionClass(relativeSeat),
-        vertical ? "flex-col" : relativeSeat === 2 ? "flex-col" : "flex-col-reverse",
+        "z-10 flex items-center gap-2 max-sm:gap-1",
+        relativeSeat === 0
+          ? "relative shrink-0 flex-col-reverse"
+          : `absolute max-w-[42%] flex-col ${seatPositionClass(relativeSeat)} ${relativeSeat === 2 ? "" : "side-seat"}`,
       ].join(" ")}
     >
       {backs > 0 ? (
@@ -306,16 +313,27 @@ function SeatPlate({
       <div
         data-seat-plate={relativeSeat}
         className={[
-          "relative flex min-w-28 max-w-full items-center gap-1 rounded-md px-1.5 py-1 sm:min-w-36 sm:gap-2 sm:px-2.5 sm:py-1.5",
+          "relative flex max-w-full items-center gap-1 rounded-md px-1.5 py-1 sm:min-w-36 sm:gap-2 sm:px-2.5 sm:py-1.5",
+          vertical ? "max-sm:w-[5.75rem] max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5" : relativeSeat === 0 ? "min-w-[8.75rem] shrink-0" : "min-w-28",
           isTurn ? "brass turn-glow" : "bg-[#2b1a0e]/85 text-[#f4dcae] shadow-[inset_0_1px_0_rgb(255_220_170/0.2),0_4px_10px_rgb(0_0_0/0.5)] ring-1 ring-black/40",
           player && !player.connected && !player.isBot ? "opacity-60 grayscale" : "",
         ].join(" ")}
       >
-        {isDealer ? <DealerChip /> : null}
+        {isDealer ? (
+          <span
+            className={
+              vertical
+                ? `max-sm:absolute max-sm:-top-3 max-sm:z-10 max-sm:scale-75 ${relativeSeat === 3 ? "max-sm:-left-3" : "max-sm:-right-3"}`
+                : ""
+            }
+          >
+            <DealerChip />
+          </span>
+        ) : null}
         <div className="min-w-0 flex-1 leading-tight">
           {player ? (
             <>
-              <p className="flex items-center gap-1.5 truncate text-sm font-extrabold">
+              <p className="flex items-center gap-1.5 truncate text-sm font-extrabold max-sm:text-[13px]">
                 <span
                   aria-hidden
                   className={[
@@ -325,10 +343,14 @@ function SeatPlate({
                 />
                 <span className="truncate" title={player.name}>{player.name}</span>
               </p>
-              <p className="truncate text-[11px] font-bold tracking-wider uppercase opacity-75">
-                Team {teamLetter(player.seatIndex)}
-                {player.isBot ? " · Bot" : ""}
-                {!player.connected && !player.isBot ? " · Away" : ""}
+              <p
+                className={`truncate text-[11px] font-bold tracking-wider uppercase opacity-75 ${vertical && !isSittingOut ? "max-sm:hidden" : ""}`}
+              >
+                <span className={vertical ? "max-sm:hidden" : ""}>
+                  Team {teamLetter(player.seatIndex)}
+                  {player.isBot ? " · Bot" : ""}
+                  {!player.connected && !player.isBot ? " · Away" : ""}
+                </span>
                 {isSittingOut ? " · Sits out" : ""}
               </p>
             </>
@@ -339,7 +361,10 @@ function SeatPlate({
         {isMaker && trump ? (
           <span
             title={isAlone ? "Called trump, going alone" : "Called trump"}
-            className="grid shrink-0 justify-items-center rounded-sm bg-[#fbf3e1] px-1.5 py-0.5 shadow-[0_1px_0_#a98d5d]"
+            className={[
+              "grid shrink-0 justify-items-center rounded-sm bg-[#fbf3e1] px-1.5 py-0.5 shadow-[0_1px_0_#a98d5d]",
+              vertical ? "max-sm:flex max-sm:items-center max-sm:gap-1 max-sm:self-center max-sm:py-0" : "",
+            ].join(" ")}
           >
             <SuitMark suit={trump} className="text-lg leading-none" />
             {isAlone ? (
@@ -367,26 +392,27 @@ function PegRail({
   pegColor: string;
 }) {
   return (
-    <div className="grid gap-1">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="carved truncate text-xs font-extrabold tracking-wider uppercase">
-          {label}
+    <div className="grid min-w-0 gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="carved flex min-w-0 items-center gap-1.5 text-[10px] font-extrabold tracking-wider uppercase sm:text-xs">
+          <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: pegColor }} />
+          <span className="truncate">{label}</span>
         </span>
-        <span className="carved font-[Fraunces] text-xl leading-none font-black">
+        <span className="carved font-[Fraunces] text-xl leading-none font-black tabular-nums">
           {score}
         </span>
       </div>
-      <div className="flex gap-1">
+      <div className="flex gap-0.5 sm:gap-1">
         {Array.from({ length: target }, (_, index) => {
           const filled = index < score;
           return (
             <span
               key={index}
-              className="grid size-3.5 place-items-center rounded-full bg-[#1d0f06] shadow-[inset_0_2px_2px_rgb(0_0_0/0.8),0_1px_0_rgb(255_220_170/0.25)] sm:size-4"
+              className="grid size-3 place-items-center rounded-full bg-[#1d0f06] shadow-[inset_0_2px_2px_rgb(0_0_0/0.8),0_1px_0_rgb(255_220_170/0.25)] sm:size-4"
             >
               {filled ? (
                 <span
-                  className="size-2.5 rounded-full shadow-[0_2px_2px_rgb(0_0_0/0.6)] sm:size-3"
+                  className="size-2 rounded-full shadow-[0_2px_2px_rgb(0_0_0/0.6)] sm:size-3"
                   style={{
                     background: `radial-gradient(circle at 35% 30%, #fff8, ${pegColor} 55%)`,
                     backgroundColor: pegColor,
@@ -415,7 +441,7 @@ function Scoreboard({
   target: number;
 }) {
   return (
-    <div className="wood-plank grid gap-1 rounded-lg px-2 py-1.5 sm:grid-cols-2 sm:px-4 sm:py-2.5 sm:gap-6">
+    <div className="wood-plank grid grid-cols-2 gap-x-3 rounded-lg px-2.5 py-1.5 sm:gap-x-6 sm:px-4 sm:py-2.5">
       <PegRail label={teamA} score={scoreA} target={target} pegColor="#d9483b" />
       <PegRail label={teamB} score={scoreB} target={target} pegColor="#3f7fd0" />
     </div>
@@ -746,6 +772,27 @@ function EuchreRouteComponent() {
     } as const;
   }, [state]);
 
+  const myTurnNow = Boolean(
+    state?.you &&
+      game &&
+      isMyTurn &&
+      (game.phase === "bidding-round-1" ||
+        game.phase === "bidding-round-2" ||
+        game.phase === "dealer-discard" ||
+        game.phase === "playing")
+  );
+  useTableAttention({ seated: Boolean(game && state?.you), myTurn: myTurnNow, game: "Euchre" });
+  const { armedId, tap } = useTapToPlay(
+    game
+      ? `${game.handNumber}-${game.phase}-${game.completedTricks.length}-${game.currentTrick.length}-${game.turnSeat}`
+      : ""
+  );
+  const [pendingTrump, setPendingTrump] = useState<Suit | null>(null);
+  const trumpRound = game?.phase === "bidding-round-2" && isMyTurn ? game.handNumber : null;
+  useEffect(() => {
+    setPendingTrump(null);
+  }, [trumpRound]);
+
   const goToStep = (step: SetupStep) =>
     navigate({
       search: (previous: RoomSearch) => ({
@@ -983,9 +1030,49 @@ function EuchreRouteComponent() {
       : "Name trump, or pass?";
   })();
 
+  const goAloneToggle = (
+    <label className="carved inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm font-bold select-none">
+      <span
+        className={[
+          "relative inline-block h-6 w-11 rounded-full shadow-[inset_0_2px_4px_rgb(0_0_0/0.6)] transition-colors",
+          goAloneChoice ? "bg-[#c0392b]" : "bg-[#1d0f06]",
+        ].join(" ")}
+      >
+        <span
+          className={[
+            "brass absolute top-0.5 size-5 rounded-full transition-[left]",
+            goAloneChoice ? "left-[22px]" : "left-0.5",
+          ].join(" ")}
+        />
+      </span>
+      <input
+        type="checkbox"
+        className="sr-only"
+        checked={goAloneChoice}
+        onChange={(event) => setGoAloneChoice(event.target.checked)}
+      />
+      Go alone
+    </label>
+  );
+  const showTray = Boolean(state.you) && isBidding && isMyTurn && !handOverlay;
+  const discarding = isMyTurn && game.phase === "dealer-discard";
+  const mySeatPlayer = state.players.find((item) => item.seatIndex === mySeat);
+  const mySeatPlate = state.you ? (
+    <SeatPlate
+      player={mySeatPlayer}
+      relativeSeat={0}
+      isTurn={Boolean(inTurnPhase && mySeat === game.turnSeat)}
+      isDealer={mySeat === game.dealerSeat}
+      isMaker={Boolean(mySeatPlayer && mySeatPlayer.id === game.calledByPlayerId)}
+      isAlone={Boolean(mySeatPlayer && mySeatPlayer.id === game.goingAlonePlayerId)}
+      isSittingOut={mySeat === game.sittingOutSeat}
+      trump={game.trump}
+    />
+  ) : null;
+
   return (
-    <div className="mobile-table mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 sm:gap-4 sm:px-4 sm:pt-5">
-      <div className="flex items-start gap-3">
+    <div className="mobile-table mx-auto grid w-full max-w-5xl gap-3 px-2 pt-3 sm:gap-4 sm:px-4 sm:pt-5 sm:pb-6">
+      <div className="flex items-start gap-1.5 sm:gap-3">
         <div className="min-w-0 flex-1">
           <Scoreboard
             teamA={teamLabels[0]}
@@ -999,9 +1086,12 @@ function EuchreRouteComponent() {
       </div>
 
       <div className="table-rail">
-        <div className="felt relative h-[min(52vh,520px)] min-h-[380px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]">
-          <div className="absolute top-1 left-2 z-10 grid gap-0.5 sm:top-3 sm:left-3 sm:gap-1.5 text-[#f4dcae]">
-            <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70">
+        <div
+          data-tray={showTray ? "" : undefined}
+          className="felt relative h-[min(56vh,560px)] min-h-[420px] overflow-hidden rounded-[1.4rem] text-[11px] sm:text-[13px] md:text-[15px]"
+        >
+          <div className="absolute top-1.5 left-2 z-10 grid gap-0.5 text-[#f4dcae] sm:top-3 sm:left-3 sm:gap-1.5">
+            <span className="text-[10px] font-extrabold tracking-[0.25em] uppercase opacity-70 max-sm:hidden">
               {state.roomName} · Hand {game.handNumber}
             </span>
             {game.trump ? (
@@ -1019,7 +1109,7 @@ function EuchreRouteComponent() {
           {game.phase === "playing" ||
           game.phase === "hand-over" ||
           game.phase === "game-over" ? (
-            <div className="absolute top-3 right-3 z-10 grid gap-1 rounded-md bg-black/25 px-2.5 py-1.5 text-[#f4dcae] shadow-[inset_0_1px_3px_rgb(0_0_0/0.5)]">
+            <div className="absolute top-2 right-2 z-10 grid gap-1 rounded-md bg-black/25 px-2 py-1.5 text-[#f4dcae] shadow-[inset_0_1px_3px_rgb(0_0_0/0.5)] sm:top-3 sm:right-3 sm:px-2.5">
               <span className="text-[10px] font-extrabold tracking-[0.2em] uppercase opacity-70">
                 Tricks
               </span>
@@ -1047,9 +1137,13 @@ function EuchreRouteComponent() {
                 </span>
               ))}
             </div>
-          ) : null}
+          ) : (
+            <span className="absolute top-2 right-2.5 z-10 text-[10px] font-extrabold tracking-[0.2em] text-[#f4dcae]/70 uppercase sm:hidden">
+              Hand {game.handNumber}
+            </span>
+          )}
 
-          {[2, 1, 3, 0].map((relativeSeat) => {
+          {[2, 1, 3].map((relativeSeat) => {
             const seatIndex = getAbsoluteSeat(anchorSeat, relativeSeat);
             const player = state.players.find((item) => item.seatIndex === seatIndex);
             return (
@@ -1067,8 +1161,14 @@ function EuchreRouteComponent() {
             );
           })}
 
-          <div className="absolute inset-0 grid place-items-center max-sm:bottom-6 max-sm:z-20 max-sm:pointer-events-none">
+          <div
+            className={[
+              "pointer-events-none absolute inset-x-0 top-0 z-20 grid place-items-center",
+              showTray ? "bottom-36 sm:bottom-20" : "bottom-20 sm:bottom-24",
+            ].join(" ")}
+          >
             <div className="relative size-[16em]">
+              <FeltPrint top={`FIRST TO ${state.targetScore} WINS`} bottom="RIGHT BOWER · LEFT BOWER · ACE" />
               {game.currentTrick.map((play) => (
                 <TrickSlotCard
                   key={`${play.playerId}-${play.card.id}`}
@@ -1086,7 +1186,7 @@ function EuchreRouteComponent() {
                 </div>
               ) : null}
 
-              {isBidding && !showKitty && game.phase === "bidding-round-2" && game.blockedSuit ? (
+              {isBidding && !showKitty && game.phase === "bidding-round-2" && game.blockedSuit && !showTray ? (
                 <div className="absolute inset-0 grid place-items-center">
                   <p className="carved max-w-[12em] text-center text-sm italic">
                     {SUIT_LABELS[game.blockedSuit]} was turned down.
@@ -1127,6 +1227,89 @@ function EuchreRouteComponent() {
             </div>
           </div>
 
+          <div
+            className={[
+              "absolute inset-x-1.5 bottom-[3.6rem] z-20 flex flex-col justify-end gap-1.5 sm:inset-x-4",
+              showTray ? "sm:bottom-12" : "sm:bottom-[4.8rem]",
+            ].join(" ")}
+          >
+            {showTray ? (
+              game.phase === "bidding-round-1" ? (
+                <ChipTray
+                  title={mySeat === game.dealerSeat ? "Pick it up?" : "Order it up?"}
+                  aside={game.upcard ? `${SUIT_LABELS[game.upcard.suit]} for trump` : undefined}
+                  detail={
+                    mySeat === game.dealerSeat
+                      ? "Take the upcard and make it trump, or pass."
+                      : "Make the dealer take the upcard, or pass."
+                  }
+                >
+                  <div className="flex items-center gap-2">
+                    {goAloneToggle}
+                    <Button variant="outline" className="ml-auto" onClick={() => sendAction("pass")}>
+                      Pass
+                    </Button>
+                    <Button variant="brass" onClick={() => sendAction("order-up", { alone: goAloneChoice })}>
+                      {mySeat === game.dealerSeat ? "Pick it up" : "Order it up"}
+                    </Button>
+                  </div>
+                </ChipTray>
+              ) : (
+                <ChipTray
+                  title="Name trump"
+                  aside={game.blockedSuit ? `${SUIT_LABELS[game.blockedSuit]} turned down` : undefined}
+                >
+                  <div className="flex items-center justify-center gap-3 py-1">
+                    {availableTrumpChoices.map((suit) => (
+                      <CasinoChip
+                        key={suit}
+                        selected={pendingTrump === suit}
+                        aria-label={`Call ${SUIT_LABELS[suit]}`}
+                        aria-pressed={pendingTrump === suit}
+                        className="size-14 text-[1.7rem] sm:size-16"
+                        onClick={() =>
+                          pendingTrump === suit
+                            ? sendAction("choose-trump", { suit, alone: goAloneChoice })
+                            : setPendingTrump(suit)
+                        }
+                      >
+                        <SuitMark suit={suit} />
+                      </CasinoChip>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {goAloneToggle}
+                    <Button variant="outline" className="ml-auto" onClick={() => sendAction("pass")}>
+                      Pass
+                    </Button>
+                    <Button
+                      variant="brass"
+                      disabled={pendingTrump === null}
+                      onClick={() => {
+                        if (pendingTrump) sendAction("choose-trump", { suit: pendingTrump, alone: goAloneChoice });
+                      }}
+                    >
+                      {pendingTrump ? `Call ${SUIT_LABELS[pendingTrump]}` : "Pick a suit"}
+                    </Button>
+                  </div>
+                </ChipTray>
+              )
+            ) : (
+              <div className="flex items-end justify-between gap-2">
+                {mySeatPlate}
+                {handOverlay ? null : (
+                  <TurnPill active={Boolean(isMyTurn && inTurnPhase)}>
+                    {armedId && isMyTurn
+                      ? discarding
+                        ? "Tap again to bury it"
+                        : "Tap again to play"
+                      : turnPrompt}
+                  </TurnPill>
+                )}
+              </div>
+            )}
+          </div>
+
           {handOverlay ? (
             <div className="absolute inset-0 z-30 grid place-items-center bg-black/20">
               {handOverlay}
@@ -1136,128 +1319,64 @@ function EuchreRouteComponent() {
       </div>
 
       {state.you ? (
-          <div className="relative z-10 -mt-[3.4em] px-3 text-[15px] sm:text-[19px]">
-            <div className="mx-auto flex min-h-[8.6em] w-max items-end justify-center pb-1">
-              {sortedMyHand.map((card, index) => {
-                const canPlay = legalPlaySet.has(card.id);
-                // Hold input while the last trick is still being swept away.
-                const actionable =
-                  isMyTurn &&
-                  canPlay &&
-                  !capturedTrick &&
-                  (game.phase === "playing" || game.phase === "dealer-discard");
-                const offset = index - (sortedMyHand.length - 1) / 2;
-                const waitingOnMe =
-                  isMyTurn &&
-                  (game.phase === "playing" || game.phase === "dealer-discard");
+        <div className="relative z-10 -mt-[3.4em] px-3 text-[15px] sm:text-[19px]">
+          <div className="mx-auto flex min-h-[8.6em] w-max items-end justify-center pb-1">
+            {sortedMyHand.map((card, index) => {
+              const canPlay = legalPlaySet.has(card.id);
+              // Hold input while the last trick is still being swept away.
+              const actionable =
+                isMyTurn &&
+                canPlay &&
+                !capturedTrick &&
+                (game.phase === "playing" || game.phase === "dealer-discard");
+              const armed = actionable && armedId === card.id;
+              const offset = index - (sortedMyHand.length - 1) / 2;
+              const waitingOnMe =
+                isMyTurn &&
+                (game.phase === "playing" || game.phase === "dealer-discard");
 
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    disabled={!actionable}
-                    aria-label={`${actionable ? "Play" : ""} ${card.rank} of ${card.suit}`}
-                    className="deal-in group/card relative -ml-[1.9em] origin-bottom cursor-pointer outline-none first:ml-0 disabled:cursor-default"
-                    style={{
-                      transform: `rotate(${offset * 5}deg) translateY(${offset * offset * 0.12}em)`,
-                      animationDelay: `${index * 60}ms`,
-                    }}
-                    onClick={() =>
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  disabled={!actionable}
+                  aria-label={`${actionable ? "Play" : ""} ${card.rank} of ${card.suit}`}
+                  className="deal-in group/card relative -ml-[1.9em] origin-bottom cursor-pointer outline-none first:ml-0 disabled:cursor-default"
+                  style={{
+                    transform: `rotate(${offset * 5}deg) translateY(${offset * offset * 0.12}em)`,
+                    animationDelay: `${index * 60}ms`,
+                    zIndex: armed ? 20 : undefined,
+                  }}
+                  onClick={() =>
+                    tap(card.id, () =>
                       sendAction(game.phase === "dealer-discard" ? "discard" : "play-card", {
                         cardId: card.id,
                       })
-                    }
-                  >
-                    <TableCard
-                      card={card}
-                      size="fluid"
-                      className={[
-                        "transition-[transform,box-shadow,filter] duration-150",
-                        actionable
-                          ? "-translate-y-3 shadow-[0_0_0_2px_#f6dc8e,0_0_18px_rgb(246_220_142/0.55),0_12px_18px_-6px_rgb(0_0_0/0.7)] group-hover/card:-translate-y-7 group-focus-visible/card:-translate-y-7"
+                    )
+                  }
+                >
+                  <TableCard
+                    card={card}
+                    size="fluid"
+                    className={[
+                      "transition-[transform,box-shadow,filter] duration-150",
+                      armed
+                        ? "-translate-y-8 shadow-[0_0_0_3px_#f6dc8e,0_0_26px_rgb(246_220_142/0.8),0_16px_22px_-6px_rgb(0_0_0/0.7)]"
+                        : actionable
+                          ? "-translate-y-3 shadow-[0_0_0_2px_#f6dc8e,0_0_18px_rgb(246_220_142/0.55),0_12px_18px_-6px_rgb(0_0_0/0.7)] [@media(hover:hover)]:group-hover/card:-translate-y-7 group-focus-visible/card:-translate-y-7"
                           : waitingOnMe
                             ? "brightness-[0.78] saturate-[0.7]"
                             : "",
-                      ].join(" ")}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
-      <div
-        className={[
-          "mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-full px-5 py-2 sm:-mt-1",
-          "bg-[#1a0d05]/80 shadow-[inset_0_2px_6px_rgb(0_0_0/0.7),0_1px_0_rgb(255_220_170/0.15)] ring-1 ring-[#c9a25a]/30",
-          isBidding && isMyTurn ? "" : "justify-center",
-        ].join(" ")}
-      >
-        <p
-          className={[
-            "font-[Fraunces] text-base font-black sm:text-lg",
-            isMyTurn && inTurnPhase
-              ? "text-[#f6dc8e] [text-shadow:0_0_14px_rgb(246_220_142/0.5)]"
-              : "text-[#f4dcae]/75 italic",
-          ].join(" ")}
-        >
-          {turnPrompt}
-        </p>
-
-          {isBidding && isMyTurn ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="carved mr-1 inline-flex cursor-pointer items-center gap-2 text-sm font-bold select-none">
-                <span
-                  className={[
-                    "relative inline-block h-6 w-11 rounded-full shadow-[inset_0_2px_4px_rgb(0_0_0/0.6)] transition-colors",
-                    goAloneChoice ? "bg-[#c0392b]" : "bg-[#1d0f06]",
-                  ].join(" ")}
-                >
-                  <span
-                    className={[
-                      "brass absolute top-0.5 size-5 rounded-full transition-[left]",
-                      goAloneChoice ? "left-[22px]" : "left-0.5",
                     ].join(" ")}
                   />
-                </span>
-                <input
-                  type="checkbox"
-                  className="sr-only"
-                  checked={goAloneChoice}
-                  onChange={(event) => setGoAloneChoice(event.target.checked)}
-                />
-                Go alone
-              </label>
-              <Button variant="outline" onClick={() => sendAction("pass")}>
-                Pass
-              </Button>
-              {game.phase === "bidding-round-1" ? (
-                <Button
-                  onClick={() => sendAction("order-up", { alone: goAloneChoice })}
-                >
-                  {mySeat === game.dealerSeat ? "Pick it up" : "Order it up"}
-                </Button>
-              ) : (
-                availableTrumpChoices.map((suit) => (
-                  <Button
-                    key={suit}
-                    variant="outline"
-                    aria-label={`Call ${SUIT_LABELS[suit]}`}
-                    onClick={() =>
-                      sendAction("choose-trump", { suit, alone: goAloneChoice })
-                    }
-                  >
-                    <SuitMark suit={suit} className="text-xl leading-none" />
-                    {SUIT_LABELS[suit]}
-                  </Button>
-                ))
-              )}
-            </div>
-          ) : null}
-      </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
-      <p className="carved text-center text-xs italic opacity-70 sm:text-sm">{statusText}</p>
+      <p className="carved text-center text-sm italic opacity-70 max-sm:hidden">{statusText}</p>
     </div>
   );
 }
